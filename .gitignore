@@ -1,0 +1,6 @@
+﻿*.exe
+Build/
+.jenga/
+pyrightconfig.json
+.vscode/
+*.jks
