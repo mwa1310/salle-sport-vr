@@ -20,3 +20,11 @@ Option 1 : ne mesurer que l'intervalle entre deux images.
 Option 2 : mesurer aussi le temps passé à préparer les deux yeux avant Present.
 Choix : option 2.
 Raison : à la première exécution, l'intervalle moyen était de 17,155 ms, c'est-à-dire la durée d'une image à 60 Hz. Il suit donc la fréquence de l'écran et ne dit rien sur le coût de l'application. Le temps avant Present mesure le travail du processeur, mais pas celui de la carte graphique. Cette seconde limite reste à lever.
+
+## Semaine 2, décision 1 : séparer la logique de déplacement du moteur
+Problème : les deux modes de déplacement doivent être testables et identiques dans l'étude.
+Option 1 : écrire le déplacement directement dans la boucle de rendu.
+Option 2 : l'écrire dans un en-tête sans dépendance au moteur (src/interaction/deplacement.h), avec des tests.
+Choix : option 2.
+Raison : on peut vérifier le comportement sans lancer la fenêtre (obstacles non traversés, diagonale, limites de la salle), et les deux modes utilisent les mêmes règles de collision, ce qui rend la comparaison juste.
+Limite : pas encore relié au clavier ni à la manette.
