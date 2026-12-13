@@ -1,0 +1,7 @@
+# Description de la salle, en centimetres (mesures provisoires, nous n'avons pas encore eu acces à la salle).
+salle 600 800 300
+objet banc        -150 -200 120  45  50   200 90  60
+objet tapis        100 -100 180   3 100    60 60  70
+objet support      250 -300 100 100  40    40 40  45
+objet haltere_1    250 -300  20  20  20   200 200  60
+objet haltere_2    250 -280  20  20  20   200 200  60
