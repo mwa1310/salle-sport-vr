@@ -1,0 +1,6 @@
+tapis;60
+velo;60
+rack;60
+banc;60
+poulie;60
+sac;60
