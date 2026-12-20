@@ -12,3 +12,8 @@ Tout ce que l'équipe n'a pas fait elle-même est déclaré ici.
 - Moteur et kits Nkentseu : Rihen Universe.
 
 - src/interaction/deplacement.h, tests/test_deplacement.cpp et src/interaction/mesure_image.cpp : écrits avec l'aide d'un outil d'IA (Claude), qui a proposé la structure et les tests. Compilés et lancés par moi. 
+
+## Semaine 3
+- src/interface/circuit.h, src/interface/minuteur.h, tests/test_circuit.cpp et src/piece/circuit.txt : écrits avec l'aide d'un outil d'IA (Claude, Anthropic), qui a proposé la structure du code, les cas de test et le format du fichier de circuit. Compilés et lancés par moi.
+
+- Photos de la salle (photos/, jointes à la release) : prises par TABOUTSA Fredy, un camarade qui s'entraîne dans la salle, à Melen face GP. Elles n'ont pas été prises par l'équipe. Aucune cote n'en est tirée : les cotes seront relevées par l'équipe au mètre ruban.
