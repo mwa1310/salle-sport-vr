@@ -1,4 +1,4 @@
-﻿#include "NKWindow/Core/NkEntry.h"
+#include "NKWindow/Core/NkEntry.h"
 #include "NKWindow/EntryPoints/NkWindowsDesktop.h"
 #include "NKWindow/Core/NkWindow.h"
 #include "NKRHI/Core/NkDeviceFactory.h"
@@ -13,6 +13,7 @@
 #include "NKTime/NkChrono.h"
 #include <cstdarg>
 #include <utility>
+#include "NKAudio/NkAudio.h"
 #include "NKEvent/NkEventSystem.h"
 #include "NKEvent/NkWindowEvent.h"
 #include "NKEvent/NkMouseEvent.h"
@@ -27,17 +28,20 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
 using namespace nkentseu;
 using namespace nkentseu::renderer;
 
-static const int L = 640, H = 720;          
-static const double BUDGET_MS = 11.1;      
+static const int L = 640, H = 720;  
+static const double BUDGET_MS = 11.1;     
 static const unsigned IMAGES_ECHAUFFEMENT = 30;
 static const unsigned IMAGES_MESUREES = 600;
 static const float PI_RAD = 3.14159265f;
+static const float HAUTEUR_PANNEAU = 0.25f;
+static const float ALTITUDE_PANNEAU = 1.90f;
 
 static std::string Fmt(const char* f, ...) {
     char tampon[4096];
@@ -60,7 +64,7 @@ static float LireReel(const char* nom, float defaut) {
     return v ? (float)std::atof(v) : defaut;
 }
 
-//  La salle
+// La salle
 
 struct Salle { float largeur = 6.f, longueur = 8.f, hauteur = 3.f; };
 
@@ -69,11 +73,23 @@ struct Objet {
     NkVec3f centre, taille, teinte;
 };
 
+struct Poste {
+    std::string nom;
+    float duree = 0.f;
+};
+
+struct Panneau {
+    std::string fichier;
+    int w = 0, h = 0;
+    NkVec3f centre;
+};
+
 static FILE* OuvrirSalle(std::string& chemin) {
     const char* env = std::getenv("SALLE");
     const std::string essais[] = {
         env ? env : "", "src/piece/salle.txt", "../src/piece/salle.txt",
-        "../../src/piece/salle.txt", "../salle-sport-vr/src/piece/salle.txt"
+        "../../src/piece/salle.txt", "../salle-sport-vr/src/piece/salle.txt",
+        "../../salle-sport-vr/src/piece/salle.txt", "../../../salle-sport-vr/src/piece/salle.txt"
     };
     for (const std::string& e : essais) {
         if (e.empty()) continue;
@@ -82,13 +98,13 @@ static FILE* OuvrirSalle(std::string& chemin) {
     return nullptr;
 }
 
-static bool ChargerSalle(Salle& salle, std::vector<Objet>& objets, std::string& chemin) {
+static bool ChargerSalle(Salle& salle, std::vector<Objet>& objets, std::vector<Poste>& postes, std::string& chemin) {
     FILE* f = OuvrirSalle(chemin);
     if (!f) return false;
     char ligne[512];
     while (std::fgets(ligne, sizeof(ligne), f)) {
         if (ligne[0] == '#' || ligne[0] == '\n' || ligne[0] == '\r') continue;
-        float a, b, c, d, e, g;
+        float a, b, c, d, e;
         int r, v, bl;
         char nom[128];
         if (std::sscanf(ligne, "salle %f %f %f", &a, &b, &c) == 3) {
@@ -96,18 +112,82 @@ static bool ChargerSalle(Salle& salle, std::vector<Objet>& objets, std::string& 
             salle.longueur = b / 100.f;
             salle.hauteur = c / 100.f;
         } else if (std::sscanf(ligne, "objet %127s %f %f %f %f %f %d %d %d", nom, &a, &b, &c, &d, &e, &r, &v, &bl) == 9) {
-            g = d / 100.f; 
+            const float hauteur = d / 100.f;
             Objet o;
             o.nom = nom;
-            o.taille = { c / 100.f, g, e / 100.f };
-            o.centre = { a / 100.f, g * 0.5f, b / 100.f };
+            o.taille = { c / 100.f, hauteur, e / 100.f };
+            o.centre = { a / 100.f, hauteur * 0.5f, b / 100.f };
             o.teinte = { r / 255.f, v / 255.f, bl / 255.f };
             objets.push_back(o);
+        } else if (std::sscanf(ligne, "poste %127s %f", nom, &a) == 2) {
+            Poste p;
+            p.nom = nom;
+            p.duree = a;
+            postes.push_back(p);
         }
     }
     std::fclose(f);
     return true;
 }
+
+// Les panneaux
+
+static bool CreerPanneau(NkFont* police, const nkft_uint8* px, int aw, int ah, const std::string& texte,
+                         const std::string& fichier, const char* flip, int& W, int& H) {
+    const int MARGE = 4;
+    float largeurTexte = 0.f;
+    for (unsigned char c : texte) {
+        if (c >= 128) continue;
+        const NkFontGlyph* g = police->FindGlyph((NkFontCodepoint)c);
+        if (g) largeurTexte += g->advanceX;
+    }
+    W = (int)std::ceil(largeurTexte) + 2 * MARGE;
+    H = (int)std::ceil(police->ascent - police->descent) + 2 * MARGE;
+    if (W <= 2 * MARGE || H <= 2 * MARGE) return false;
+
+    NkImage img = NkImage::Create(W, H, 4, 0x0B6B3AFFu);
+    const float base = police->ascent + (float)MARGE;
+    float curseur = (float)MARGE;
+
+    for (unsigned char c : texte) {
+        if (c >= 128) continue;
+        const NkFontGlyph* g = police->FindGlyph((NkFontCodepoint)c);
+        if (!g) continue;
+        if (g->visible && g->x1 > g->x0 && g->y1 > g->y0) {
+            const int xa = (int)std::floor(curseur + g->x0), xb = (int)std::ceil(curseur + g->x1);
+            const int ya = (int)std::floor(base + g->y0), yb = (int)std::ceil(base + g->y1);
+            for (int y = ya; y < yb; ++y) {
+                for (int x = xa; x < xb; ++x) {
+                    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                    const float fx = ((float)x + 0.5f - (curseur + g->x0)) / (g->x1 - g->x0);
+                    const float fy = ((float)y + 0.5f - (base + g->y0)) / (g->y1 - g->y0);
+                    if (fx < 0.f || fx > 1.f || fy < 0.f || fy > 1.f) continue;
+                    const float u = g->u0 + fx * (g->u1 - g->u0);
+                    const float v = g->v0 + fy * (g->v1 - g->v0);
+                    int sx = (int)(u * (float)aw), sy = (int)(v * (float)ah);
+                    if (sx < 0) sx = 0;
+                    if (sy < 0) sy = 0;
+                    if (sx >= aw) sx = aw - 1;
+                    if (sy >= ah) sy = ah - 1;
+                    const float a = (float)px[sy * aw + sx] / 255.f;
+                    const math::NkColor fond = img.GetPixel(x, y);
+                    img.SetPixel(x, y, math::NkColor((uint8)((float)fond.r * (1.f - a) + 255.f * a),
+                                                     (uint8)((float)fond.g * (1.f - a) + 255.f * a),
+                                                     (uint8)((float)fond.b * (1.f - a) + 255.f * a), 255));
+                }
+            }
+        }
+        curseur += g->advanceX;
+    }
+
+    NkImage pourMur = img.Copy();
+    if (std::strchr(flip, 'v')) pourMur.FlipVertical();
+    if (std::strchr(flip, 'h')) pourMur.FlipHorizontal();
+    pourMur.SavePNG(fichier.c_str());
+    return true;
+}
+
+// La scene
 
 static NkDrawCall3D Pave(NkMeshHandle mesh, NkVec3f c, NkVec3f t, NkVec3f teinte, bool ombre = true) {
     NkDrawCall3D dc;
@@ -120,9 +200,11 @@ static NkDrawCall3D Pave(NkMeshHandle mesh, NkVec3f c, NkVec3f t, NkVec3f teinte
     return dc;
 }
 
-static std::vector<NkDrawCall3D> ConstruireSalle(NkMeshSystem* meshes, const Salle& s, const std::vector<Objet>& objets) {
+static std::vector<NkDrawCall3D> ConstruireSalle(NkRenderer* rendu, const Salle& s, const std::vector<Objet>& objets,
+                                                 const std::vector<Panneau>& panneaux) {
+    NkMeshSystem* meshes = rendu->GetMeshSystem();
     const NkMeshHandle cube = meshes->GetCube();
-    const float E = 0.1f;  
+    const float E = 0.1f; 
     const NkVec3f mur = { 0.72f, 0.70f, 0.66f };
     const NkVec3f clair = { 0.85f, 0.85f, 0.85f };
     std::vector<NkDrawCall3D> v;
@@ -150,15 +232,30 @@ static std::vector<NkDrawCall3D> ConstruireSalle(NkMeshSystem* meshes, const Sal
     }
 
     for (const Objet& o : objets) v.push_back(Pave(cube, o.centre, o.taille, o.teinte));
+
+    NkLoadOptions opts;
+    opts.useClampEdge = true;
+    for (const Panneau& p : panneaux) {
+        NkTexHandle tex = rendu->GetTextures()->Load(NkString(p.fichier.c_str()), opts);
+        NkMaterial* mat = NkMaterial::Create(rendu->GetMaterials(), NkMaterialType::NK_PBR_METALLIC);
+        mat->SetAlbedoMap(tex);
+        const float largeur = HAUTEUR_PANNEAU * (float)p.w / (float)p.h;
+        NkDrawCall3D planche = Pave(cube, p.centre, { largeur, HAUTEUR_PANNEAU, 0.02f }, { 1.f, 1.f, 1.f });
+        planche.material = mat->GetInstHandle();
+        v.push_back(planche);
+        const float basPlanche = p.centre.y - HAUTEUR_PANNEAU * 0.5f;
+        v.push_back(Pave(cube, { p.centre.x, basPlanche * 0.5f, p.centre.z - 0.03f }, { 0.04f, basPlanche, 0.04f },
+                         { 0.3f, 0.3f, 0.32f }));
+    }
     return v;
 }
 
-//  La tete
+// La tete
 
 struct Tete {
     float lacet = 0.f, tangage = 0.f;
     NkVec3f position = { 0.f, 1.70f, 0.f };
-    float ecart = 0.063f;  // ecart interpupillaire, en metres
+    float ecart = 0.063f;
 
     NkVec3f Regard() const {
         return { -std::sin(lacet) * std::cos(tangage), std::sin(tangage), -std::cos(lacet) * std::cos(tangage) };
@@ -172,7 +269,7 @@ struct Tete {
     }
 };
 
-//  Mesures
+// Mesures
 
 struct Stats { double moyenne = 0, mediane = 0, pire = 0; int depassements = 0; };
 
@@ -205,17 +302,50 @@ static NkLightDesc Soleil() {
 int nkmain(const NkEntryState&) {
     Salle salle;
     std::vector<Objet> objets;
+    std::vector<Poste> postes;
     std::string cheminSalle;
-    const bool lu = ChargerSalle(salle, objets, cheminSalle);
-    if (lu) std::printf("Salle lue dans %s (%zu objets)\n", cheminSalle.c_str(), objets.size());
+    const bool lu = ChargerSalle(salle, objets, postes, cheminSalle);
+    if (lu) std::printf("Salle lue dans %s (%zu objets, %zu postes)\n", cheminSalle.c_str(), objets.size(), postes.size());
     else std::printf("Fichier de salle introuvable, valeurs par defaut\n");
-    
+
     Tete tete;
     tete.ecart = LireReel("IPD_MM", 63.f) / 1000.f;
     tete.lacet = LireReel("LACET_DEG", 0.f) * PI_RAD / 180.f;
     tete.tangage = LireReel("TANGAGE_DEG", -5.f) * PI_RAD / 180.f;
     tete.position = { 0.f, 1.70f, salle.longueur * 0.5f - 0.8f };
     const bool garder = std::getenv("GARDER") != nullptr;
+    const char* flip = std::getenv("FLIP") ? std::getenv("FLIP") : "h";
+
+    // Les images des panneaux, une par poste du circuit
+    std::vector<Panneau> panneaux;
+    {
+        NkFontAtlas atlas;
+        NkFontEmbedded::AddToAtlas(atlas, NkEmbeddedFontId::Inter, 32.f);
+        NkFont* police = atlas.fonts[0];
+        nkft_uint8* px = nullptr;
+        nkft_int32 aw = 0, ah = 0;
+        if (police && atlas.Build()) atlas.GetTexDataAsAlpha8(&px, &aw, &ah);
+        if (px && aw > 0 && ah > 0) {
+            for (size_t i = 0; i < postes.size(); ++i) {
+                const Objet* cible = nullptr;
+                for (const Objet& o : objets) {
+                    if (o.nom == postes[i].nom) cible = &o;
+                }
+                if (!cible) {
+                    std::printf("Poste %zu (%s) : aucun objet de ce nom, panneau ignore\n", i + 1, postes[i].nom.c_str());
+                    continue;
+                }
+                Panneau p;
+                p.fichier = Fmt("panneau_poste%zu.png", i + 1);
+                const std::string texte = Fmt("Poste %zu : %s (%.0f s)", i + 1, postes[i].nom.c_str(), postes[i].duree);
+                if (!CreerPanneau(police, px, aw, ah, texte, p.fichier, flip, p.w, p.h)) continue;
+                p.centre = { cible->centre.x, ALTITUDE_PANNEAU, cible->centre.z };
+                panneaux.push_back(p);
+            }
+        } else {
+            std::printf("Atlas de la police non construit : aucun panneau\n");
+        }
+    }
 
     NkWindowConfig cfgFenetre;
     cfgFenetre.title = "Salle de sport";
@@ -259,10 +389,44 @@ int nkmain(const NkEntryState&) {
         if (!rendus[i] || !rendus[i]->Initialize()) return 1;
         rendus[i]->SetFinalColorTarget(rEcran->GetTextures()->GetRHIHandle(cibles[i]->GetColorResult()));
         rendus[i]->SetRenderSizeOverride(L, H);
-        scenes[i] = ConstruireSalle(rendus[i]->GetMeshSystem(), salle, objets);
+        scenes[i] = ConstruireSalle(rendus[i], salle, objets, panneaux);
     }
 
     const NkVec3f regard = tete.Regard();
+
+    // Son : un bip court, place a la position du poste suivant 
+    bool sonActif = false;
+    float posBip[3] = { 0.f, 1.f, 0.f };
+    if (!postes.empty()) {
+        for (const Objet& o : objets) {
+            if (o.nom == postes[0].nom) {
+                posBip[0] = o.centre.x;
+                posBip[1] = o.centre.y;
+                posBip[2] = o.centre.z;
+            }
+        }
+    }
+    if (std::getenv("SANS_SON") == nullptr) {
+        audio::AudioEngineConfig cfgSon;
+        cfgSon.sampleRate = 48000;
+        sonActif = audio::AudioEngine::Instance().Initialize(cfgSon);
+        if (sonActif) {
+            audio::AudioEngine& son = audio::AudioEngine::Instance();
+            son.SetListenerPosition(tete.position.x, tete.position.y, tete.position.z);
+            son.SetListenerOrientation(regard.x, regard.y, regard.z, 0.f, 1.f, 0.f);
+        }
+    }
+    audio::AudioSample bip = audio::AudioGenerator::GenerateTone(880.f, 0.15f);
+    audio::VoiceParams voixBip;
+    voixBip.volume = 0.25f;
+    voixBip.source3d.position[0] = posBip[0];
+    voixBip.source3d.position[1] = posBip[1];
+    voixBip.source3d.position[2] = posBip[2];
+    voixBip.source3d.positional = true;
+    voixBip.source3d.minDistance = 0.5f;
+    voixBip.source3d.maxDistance = 15.0f;
+    auto dernierBip = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+
     std::vector<double> intervalles, rendu;
     intervalles.reserve(IMAGES_MESUREES);
     rendu.reserve(IMAGES_MESUREES);
@@ -271,13 +435,16 @@ int nkmain(const NkEntryState&) {
     unsigned image = 0;
     bool tourne = true;
     while (tourne && fenetre.IsValid()) {
-        const auto debutImage = std::chrono::steady_clock::now();
-
         NkEvent* ev = nullptr;
         while (NkEvents().PollEvent(ev)) {
             if (ev->As<NkWindowCloseEvent>() != nullptr) tourne = false;
         }
         if (!tourne) break;
+
+        if (sonActif && std::chrono::steady_clock::now() - dernierBip >= std::chrono::seconds(1)) {
+            audio::AudioEngine::Instance().Play(bip, voixBip);
+            dernierBip = std::chrono::steady_clock::now();
+        }
 
         if (rEcran->BeginFrame()) {
             const auto debutRendu = std::chrono::steady_clock::now();
@@ -321,7 +488,6 @@ int nkmain(const NkEntryState&) {
                 rendu.push_back(std::chrono::duration<double, std::milli>(finRendu - debutRendu).count());
             }
             precedent = maintenant;
-            (void)debutImage;
 
             if (image == IMAGES_ECHAUFFEMENT) {
                 cibles[0]->Capture("capture_oeil_gauche.png");
@@ -332,12 +498,13 @@ int nkmain(const NkEntryState&) {
                 const Stats a = Calculer(intervalles), b = Calculer(rendu);
                 EcrireTexte("mesures_image.txt", Fmt(
                     "Application complete, deux yeux, chacun %d x %d, ecart interpupillaire %.1f mm.\n"
-                    "Images mesurees : %zu (apres %u images d'echauffement), %zu objets dans la salle.\n"
+                    "Images mesurees : %zu (apres %u images d'echauffement), %zu objets, %zu panneaux, son %s.\n"
                     "\nIntervalle entre deux images (inclut Present et l'attente de l'affichage) :\n"
                     "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n"
                     "\nTemps de construction et d'execution des deux yeux (avant Present) :\n"
                     "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n",
                     L, H, tete.ecart * 1000.f, intervalles.size(), IMAGES_ECHAUFFEMENT, objets.size(),
+                    panneaux.size(), sonActif ? "actif" : "coupe",
                     a.moyenne, a.mediane, a.pire, BUDGET_MS, a.depassements,
                     b.moyenne, b.mediane, b.pire, BUDGET_MS, b.depassements));
                 std::printf("Mesures ecrites dans mesures_image.txt\n");
@@ -346,6 +513,8 @@ int nkmain(const NkEntryState&) {
         }
     }
 
+    if (sonActif) audio::AudioEngine::Instance().Shutdown();
+    audio::AudioLoader::Free(bip);
     NkRenderer::Destroy(rendus[0]);
     NkRenderer::Destroy(rendus[1]);
     NkRenderer::Destroy(rEcran);

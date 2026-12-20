@@ -1,0 +1,8 @@
+Application complete, deux yeux, chacun 640 x 720, ecart interpupillaire 63.0 mm.
+Images mesurees : 600 (apres 30 images d'echauffement), 5 objets, 4 panneaux, son actif.
+
+Intervalle entre deux images (inclut Present et l'attente de l'affichage) :
+  moyenne 17.182 ms, mediane 16.636 ms, plus longue 280.231 ms, au-dessus de 11.1 ms : 590
+
+Temps de construction et d'execution des deux yeux (avant Present) :
+  moyenne 1.052 ms, mediane 1.076 ms, plus longue 3.670 ms, au-dessus de 11.1 ms : 0

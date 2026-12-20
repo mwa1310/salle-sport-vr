@@ -1,7 +1,20 @@
-# Description de la salle, en centimetres (mesures provisoires, nous n'avons pas encore eu acces à la salle).
+# Description de la salle, en centimetres.
+# ATTENTION : valeurs PROVISOIRES, a remplacer par les cotes relevees au metre ruban
+# et reportees dans docs/PIECE.md. Tant que ce n'est pas fait, la scene n'est pas la salle reelle.
+#
+# salle largeur longueur hauteur
+# objet nom x z largeur hauteur profondeur r g b
+#   x et z : centre de l'objet, mesure depuis le centre du sol (x vers la droite, z vers l'entree)
+#   r g b : couleur de 0 a 255
+# poste nom duree_en_secondes
+#   le circuit suit l'ordre des lignes ; le nom doit etre celui d'un objet
 salle 600 800 300
 objet banc        -150 -200 120  45  50   200 90  60
 objet tapis        100 -100 180   3 100    60 60  70
 objet support      250 -300 100 100  40    40 40  45
-objet haltere_1    250 -300  20  20  20   200 200  60
-objet haltere_2    250 -280  20  20  20   200 200  60
+objet haltere_1   -250  100  20  20  20   200 200  60
+objet haltere_2   -250  140  20  20  20   200 200  60
+poste banc 30
+poste tapis 30
+poste support 30
+poste haltere_1 30

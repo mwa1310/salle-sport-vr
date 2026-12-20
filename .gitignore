@@ -4,3 +4,7 @@ Build/
 pyrightconfig.json
 .vscode/
 *.jks
+go.ps1
+logs/
+
+

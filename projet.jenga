@@ -1,0 +1,32 @@
+from Jenga import *
+import os
+
+_kit_dir = os.environ.get("R3D_DIR", "")
+if not _kit_dir:
+    for _cand in ("Kits/R3D", "R3D", "../ani-5089/R3D"):
+        if os.path.exists(_cand + "/R3D.jenga"):
+            _kit_dir = _cand
+            break
+
+if _kit_dir:
+    useconfig(_kit_dir + "/R3D.jenga")
+
+SOURCES = {
+    "vr-1":      "src/interaction/vue_salle.cpp",
+    "deux-yeux": "src/interaction/deux-yeux.cpp",
+}
+EXO = os.environ.get("EXO", "vr-1")
+
+with workspace("SalleSportVR", location="."):
+    configurations(["Debug", "Release"])
+    if not _kit_dir:
+        loadkit("R3D")
+
+    with project("SalleSportVR"):
+        windowedapp()
+        language("C++")
+        cppdialect("C++17")
+        location(".")
+        files([SOURCES[EXO]])
+        user3d()
+        ldflags(["-Wl,--allow-multiple-definition"])
