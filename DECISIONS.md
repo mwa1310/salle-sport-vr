@@ -42,3 +42,10 @@ Option 1 : un son continu en boucle, comme la pluie de l'exercice du chapitre 5.
 Option 2 : un bip de 0,15 s rejoué chaque seconde à la position du poste.
 Choix : option 2.
 Raison : un son continu masque la parole et fatigue vite sur un circuit de plusieurs minutes, alors qu'un bip bref reste repérable. Limite : le bip reste pour l'instant sur le premier poste en attendant le branchement du circuit (src/interface/circuit.h) et du minuteur (src/interface/minuteur.h), et son efficacité pour guider une personne sera vérifiée pendant les passations.
+
+## Semaine 4, décision 1 : fixer la vitesse de glissement continu à 1,0 m/s
+Problème : fixer la vitesse de déplacement en glissement continu avant la première passation, comme le demande le protocole (docs/protocol.md), sur des trajets courts dans une petite salle.
+Option 1 : une vitesse de 2,0 à 2,5 m/s (marche rapide à footing léger).
+Option 2 : une vitesse de 1,0 m/s (marche lente et régulière).
+Choix : option 2 (1,0 m/s).
+Raison : après essai dans le simulateur (à 2,0 m/s puis 2,5 m/s), les déplacements rapides rendent les virages brusques entre des postes proches et dégradent le confort ; à 1,0 m/s le contrôle reste précis autour des appareils et plus confortable pour une personne qui découvre la salle. Limite : cette valeur est testée dans le simulateur sur écran ; son confort réel sera confirmé pendant les passations.
