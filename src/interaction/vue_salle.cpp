@@ -425,6 +425,148 @@ struct Tete {
     }
 };
 
+struct MesureAudioStereo {
+    double rmsGauche = 0.0;
+    double rmsDroit = 0.0;
+    double ecartDb = 0.0;
+};
+
+static MesureAudioStereo MesurerBipStereo(const Tete& tete, const NkVec3f& sourcePos,
+                                          const audio::AudioSample& bip) {
+    audio::AudioEngine& son = audio::AudioEngine::Instance();
+    son.StopAll();
+    const NkVec3f regard = tete.Regard();
+    son.SetListenerPosition(tete.position.x, tete.position.y, tete.position.z);
+    son.SetListenerOrientation(regard.x, regard.y, regard.z, 0.f, 1.f, 0.f);
+
+    audio::VoiceParams vp;
+    vp.volume = 0.25f;
+    vp.source3d.position[0] = sourcePos.x;
+    vp.source3d.position[1] = sourcePos.y;
+    vp.source3d.position[2] = sourcePos.z;
+    vp.source3d.positional = true;
+    vp.source3d.minDistance = 0.5f;
+    vp.source3d.maxDistance = 15.0f;
+    son.Play(bip, vp);
+
+    const int frames = 4800;
+    std::vector<float32> tampon((size_t)frames * 2, 0.f);
+    son.RenderToBuffer(tampon.data(), frames, 2);
+    son.StopAll();
+
+    double sommeG = 0.0;
+    double sommeD = 0.0;
+    for (int i = 0; i < frames; ++i) {
+        const double g = (double)tampon[(size_t)i * 2];
+        const double d = (double)tampon[(size_t)i * 2 + 1];
+        sommeG += g * g;
+        sommeD += d * d;
+    }
+    MesureAudioStereo res;
+    res.rmsGauche = std::sqrt(sommeG / (double)frames);
+    res.rmsDroit = std::sqrt(sommeD / (double)frames);
+    if (res.rmsGauche > 1e-9 && res.rmsDroit > 1e-9) {
+        res.ecartDb = 20.0 * std::log10(res.rmsDroit / res.rmsGauche);
+    }
+    return res;
+}
+
+static int ExecuterVerificationSon(const Salle& salle, const std::vector<Objet>& objets,
+                                   const std::vector<Poste>& postes) {
+    audio::AudioEngineConfig cfg;
+    cfg.backend = audio::AudioBackendType::NULL_OUTPUT;
+    cfg.sampleRate = 48000;
+    cfg.channels = 2;
+    cfg.enableMasterLimiter = false;
+    if (!audio::AudioEngine::Instance().Initialize(cfg)) {
+        std::printf("Echec initialisation NKAudio en mode NULL_OUTPUT\n");
+        return 1;
+    }
+    audio::AudioSample bip = audio::AudioGenerator::GenerateTone(880.f, 0.15f);
+
+    std::string rapport;
+    rapport += "Verification directionnelle du bip 3D (NKAudio, backend NULL_OUTPUT, RenderToBuffer, 48000 Hz, 4800 frames = 0,10 s)\n";
+    rapport += "Bip : 880 Hz, 0,15 s, volume 0,25, minDistance 0,5 m, maxDistance 15,0 m.\n";
+    rapport += "Convention : ecart dB = 20*log10(RMS_droit / RMS_gauche) ; negatif = gauche plus fort, positif = droit plus fort.\n\n";
+
+    struct CasTest {
+        const char* nom;
+        NkVec3f posTete;
+        float lacetDeg;
+        NkVec3f posSource;
+        const char* attendu;
+    };
+
+    std::vector<CasTest> cas = {
+        { "Source a gauche (-2, 1.7, 0), tete face -z", { 0.f, 1.70f, 0.f }, 0.f, { -2.f, 1.70f, 0.f }, "gauche" },
+        { "Source devant (0, 1.7, -2), tete face -z", { 0.f, 1.70f, 0.f }, 0.f, { 0.f, 1.70f, -2.f }, "centre" },
+        { "Source a droite (+2, 1.7, 0), tete face -z", { 0.f, 1.70f, 0.f }, 0.f, { 2.f, 1.70f, 0.f }, "droite" },
+        { "Source en (0, 1.7, -2), tete tournee +90 deg a gauche (regard -x)", { 0.f, 1.70f, 0.f }, 90.f, { 0.f, 1.70f, -2.f }, "droite" },
+        { "Source en (0, 1.7, -2), tete tournee -90 deg a droite (regard +x)", { 0.f, 1.70f, 0.f }, -90.f, { 0.f, 1.70f, -2.f }, "gauche" },
+        { "Attenuation distance 1 m devant", { 0.f, 1.70f, 0.f }, 0.f, { 0.f, 1.70f, -1.f }, "proche" },
+        { "Attenuation distance 4 m devant", { 0.f, 1.70f, 0.f }, 0.f, { 0.f, 1.70f, -4.f }, "loin" }
+    };
+
+    const NkVec3f depart = { 0.f, 1.70f, salle.longueur * 0.5f - 0.8f };
+    if (postes.size() >= 2) {
+        const Objet* o1 = ChercherObjet(objets, postes[0].nom);
+        const Objet* o2 = ChercherObjet(objets, postes[1].nom);
+        if (o1) {
+            cas.push_back({ "Scene reelle : depart vers poste 1 (tapis, devant-gauche)", depart, 0.f, o1->centre, "gauche" });
+        }
+        if (o2) {
+            cas.push_back({ "Scene reelle : depart vers poste 2 (velo, devant-droite)", depart, 0.f, o2->centre, "droite" });
+        }
+    }
+
+    int echecs = 0;
+    double rmsProche = 0.0;
+    double rmsLoin = 0.0;
+    for (const CasTest& c : cas) {
+        Tete t;
+        t.position = c.posTete;
+        t.lacet = c.lacetDeg * PI_RAD / 180.f;
+        t.tangage = 0.f;
+        const MesureAudioStereo m = MesurerBipStereo(t, c.posSource, bip);
+        bool ok = false;
+        if (std::strcmp(c.attendu, "gauche") == 0) {
+            ok = m.rmsGauche > m.rmsDroit * 1.05;
+        } else if (std::strcmp(c.attendu, "droite") == 0) {
+            ok = m.rmsDroit > m.rmsGauche * 1.05;
+        } else if (std::strcmp(c.attendu, "centre") == 0) {
+            ok = m.rmsGauche > 1e-4 && std::fabs(m.ecartDb) < 0.2;
+        } else if (std::strcmp(c.attendu, "proche") == 0) {
+            rmsProche = 0.5 * (m.rmsGauche + m.rmsDroit);
+            ok = rmsProche > 1e-4;
+        } else if (std::strcmp(c.attendu, "loin") == 0) {
+            rmsLoin = 0.5 * (m.rmsGauche + m.rmsDroit);
+            ok = rmsLoin > 1e-5 && rmsProche > rmsLoin * 1.5;
+        }
+        if (!ok) {
+            ++echecs;
+        }
+        std::string champDb;
+        if (m.rmsDroit < 1e-6 && m.rmsGauche > 1e-4) {
+            champDb = "gauche seul";
+        } else if (m.rmsGauche < 1e-6 && m.rmsDroit > 1e-4) {
+            champDb = "droit seul";
+        } else {
+            champDb = Fmt("%+.2f dB", m.ecartDb);
+        }
+        const std::string ligne = Fmt("%s | %-65s | RMS_G=%.5f | RMS_D=%.5f | %s\n",
+                                      ok ? "OK   " : "ECHEC", c.nom, m.rmsGauche, m.rmsDroit, champDb.c_str());
+        rapport += ligne;
+    }
+
+    rapport += Fmt("\nBilan : %d echec(s) sur %zu cas.\n", echecs, cas.size());
+    EcrireTexte("verification_son.txt", rapport);
+    std::printf("%s", rapport.c_str());
+
+    audio::AudioEngine::Instance().Shutdown();
+    audio::AudioLoader::Free(bip);
+    return echecs == 0 ? 0 : 1;
+}
+
 struct Stats {
     double moyenne = 0;
     double mediane = 0;
@@ -511,6 +653,10 @@ int nkmain(const NkEntryState&) {
     } else {
         postes = postesRepli;
         std::printf("Circuit non trouve dans src/piece/circuit.txt, repli sur salle.txt (%zu postes)\n", postes.size());
+    }
+
+    if (std::getenv("VERIFIER_SON") != nullptr) {
+        return ExecuterVerificationSon(salle, objets, postes);
     }
 
     salle::Limites limites{ salle.largeur * 0.5f, salle.longueur * 0.5f, 0.30f };

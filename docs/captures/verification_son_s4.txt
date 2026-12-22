@@ -1,0 +1,15 @@
+Verification directionnelle du bip 3D (NKAudio, backend NULL_OUTPUT, RenderToBuffer, 48000 Hz, 4800 frames = 0,10 s)
+Bip : 880 Hz, 0,15 s, volume 0,25, minDistance 0,5 m, maxDistance 15,0 m.
+Convention : ecart dB = 20*log10(RMS_droit / RMS_gauche) ; negatif = gauche plus fort, positif = droit plus fort.
+
+OK    | Source a gauche (-2, 1.7, 0), tete face -z                        | RMS_G=0.03357 | RMS_D=0.00000 | gauche seul
+OK    | Source devant (0, 1.7, -2), tete face -z                          | RMS_G=0.02374 | RMS_D=0.02374 | +0.00 dB
+OK    | Source a droite (+2, 1.7, 0), tete face -z                        | RMS_G=0.00000 | RMS_D=0.03357 | droit seul
+OK    | Source en (0, 1.7, -2), tete tournee +90 deg a gauche (regard -x) | RMS_G=0.00000 | RMS_D=0.03357 | droit seul
+OK    | Source en (0, 1.7, -2), tete tournee -90 deg a droite (regard +x) | RMS_G=0.03357 | RMS_D=0.00000 | gauche seul
+OK    | Attenuation distance 1 m devant                                   | RMS_G=0.04745 | RMS_D=0.04745 | +0.00 dB
+OK    | Attenuation distance 4 m devant                                   | RMS_G=0.01187 | RMS_D=0.01187 | +0.00 dB
+OK    | Scene reelle : depart vers poste 1 (tapis, devant-gauche)         | RMS_G=0.00860 | RMS_D=0.00634 | -2.65 dB
+OK    | Scene reelle : depart vers poste 2 (velo, devant-droite)          | RMS_G=0.00645 | RMS_D=0.00875 | +2.65 dB
+
+Bilan : 0 echec(s) sur 9 cas.
