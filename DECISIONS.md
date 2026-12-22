@@ -49,3 +49,10 @@ Option 1 : une vitesse de 2,0 à 2,5 m/s (marche rapide à footing léger).
 Option 2 : une vitesse de 1,0 m/s (marche lente et régulière).
 Choix : option 2 (1,0 m/s).
 Raison : après essai dans le simulateur (à 2,0 m/s puis 2,5 m/s), les déplacements rapides rendent les virages brusques entre des postes proches et dégradent le confort ; à 1,0 m/s le contrôle reste précis autour des appareils et plus confortable pour une personne qui découvre la salle. Limite : cette valeur est testée dans le simulateur sur écran ; son confort réel sera confirmé pendant les passations.
+
+## Semaine 4, décision 2 : désactiver les passes inutilisées du preset ForGame et les synchronisations redondantes par image
+Problème : en stéréo, deux instances de NkRenderer créées avec NkRendererConfig::ForGame doublent le temps CPU avant Present (1,406 ms contre 0,692 ms en mono) en exécutant des passes inutiles pour notre scène (ombres CSM 2048x2048 en 4 cascades alors que la lumière a castShadow = false, post-traitement bloom/SSAO/FXAA/ACES, VFX, animation) et en appelant FlushGraphRebuilds() et MaterialCollection::Upload() à chaque image.
+Option 1 : réduire la résolution des yeux (par exemple 320x360), au risque de dégrader la lisibilité des panneaux 3D.
+Option 2 : conserver la résolution 640x720 par œil, désactiver les sous-systèmes inutilisés (NK_SS_SHADOW, NK_SS_POST_PROCESS, NK_SS_VFX, NK_SS_ANIMATION, hdr = false) et n'appeler FlushGraphRebuilds() et Upload() qu'au démarrage ou après réordonnancement du circuit.
+Choix : option 2 (activable et désactivable par la variable d'environnement OPTIM=1 ou OPTIM=0 pour reproduire les mesures).
+Raison : le temps CPU avant Present en stéréo passe de 1,406 ms à 0,407 ms (-71,1 % en moyenne, médiane 1,402 ms à 0,383 ms) tout en gardant des panneaux parfaitement nets à 640x720 (vérifié sur docs/captures/capture_oeil_gauche_s4.png). Limite : la désactivation du post-traitement supprime le tone-mapping ACES, ce qui assombrit légèrement les murs et le plafond par rapport à capture_oeil_gauche_s4_avant.png, mais sans nuire à la lisibilité des panneaux ni au repérage des appareils.

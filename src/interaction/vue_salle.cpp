@@ -381,8 +381,9 @@ static std::vector<NkDrawCall3D> ConstruireSalle(NkRenderer* rendu, const Salle&
 }
 
 static void MettreAJourPoteaux(std::vector<NkDrawCall3D> scenes[2], const std::vector<Panneau>& panneaux,
-                               const std::vector<size_t> indicesPoteaux[2], size_t posteActif, bool circuitTermine) {
-    for (int i = 0; i < 2; ++i) {
+                               const std::vector<size_t> indicesPoteaux[2], int nbYeux, size_t posteActif,
+                               bool circuitTermine) {
+    for (int i = 0; i < nbYeux; ++i) {
         for (size_t k = 0; k < panneaux.size() && k < indicesPoteaux[i].size(); ++k) {
             const bool actif = !circuitTermine && panneaux[k].indicePoste == posteActif;
             scenes[i][indicesPoteaux[i][k]].tint = actif ? NkVec3f{ 0.15f, 0.85f, 0.25f } : NkVec3f{ 0.3f, 0.3f, 0.32f };
@@ -680,6 +681,10 @@ int nkmain(const NkEntryState&) {
     bool modeTeleportation = modeEnv != nullptr && std::strcmp(modeEnv, "teleport") == 0;
     const bool garder = std::getenv("GARDER") != nullptr;
     const char* flip = std::getenv("FLIP") ? std::getenv("FLIP") : "h";
+    const int nbYeux = (LireReel("YEUX", 2.f) < 1.5f) ? 1 : 2;
+    const bool optim = (LireReel("OPTIM", 1.f) >= 0.5f);
+    const bool sansVsync = std::getenv("SANS_VSYNC") != nullptr;
+    const char* fichierMesures = std::getenv("FICHIER_MESURES") ? std::getenv("FICHIER_MESURES") : "mesures_image.txt";
 
     unsigned revisionPanneaux = 0;
     std::vector<Panneau> panneaux = GenererPanneaux(postes, objets, flip, revisionPanneaux);
@@ -701,11 +706,15 @@ int nkmain(const NkEntryState&) {
     if (!device) {
         return 1;
     }
+    const char* nomBackend = NkGraphicsApiName(device->GetApi());
 
-    NkRenderer* rEcran = NkRenderer::Create(device, NkRendererConfig::For2D(devInit.api, devInit.width, devInit.height));
+    NkRendererConfig cfgEcran = NkRendererConfig::For2D(devInit.api, devInit.width, devInit.height);
+    cfgEcran.vsync = !sansVsync;
+    NkRenderer* rEcran = NkRenderer::Create(device, cfgEcran);
     if (!rEcran || !rEcran->Initialize()) {
         return 1;
     }
+    rEcran->SetVSync(!sansVsync);
 
     size_t posteActif = 0;
     bool circuitTermine = postes.empty();
@@ -716,7 +725,8 @@ int nkmain(const NkEntryState&) {
     NkRenderer* rendus[2] = { nullptr, nullptr };
     std::vector<NkDrawCall3D> scenes[2];
     std::vector<size_t> indicesPoteaux[2];
-    for (int i = 0; i < 2; ++i) {
+    bool synchroRendu[2] = { true, true };
+    for (int i = 0; i < nbYeux; ++i) {
         NkOffscreenDesc od;
         od.width = L;
         od.height = H;
@@ -736,6 +746,18 @@ int nkmain(const NkEntryState&) {
         cfgSalle.Disable(NK_SS_TEXT);
         cfgSalle.Disable(NK_SS_OVERLAY);
         cfgSalle.Enable(NK_SS_OFFSCREEN);
+        cfgSalle.vsync = !sansVsync;
+        if (optim) {
+            cfgSalle.Disable(NK_SS_SHADOW);
+            cfgSalle.Disable(NK_SS_POST_PROCESS);
+            cfgSalle.Disable(NK_SS_VFX);
+            cfgSalle.Disable(NK_SS_ANIMATION);
+            cfgSalle.hdr = false;
+            cfgSalle.postProcess.bloom = false;
+            cfgSalle.postProcess.ssao = false;
+            cfgSalle.postProcess.fxaa = false;
+            cfgSalle.postProcess.aces = false;
+        }
         rendus[i] = NkRenderer::Create(device, cfgSalle);
         if (!rendus[i] || !rendus[i]->Initialize()) {
             return 1;
@@ -774,8 +796,10 @@ int nkmain(const NkEntryState&) {
 
     std::vector<double> intervalles;
     std::vector<double> rendu;
+    std::vector<double> gpuMesures;
     intervalles.reserve(IMAGES_MESUREES);
     rendu.reserve(IMAGES_MESUREES);
+    gpuMesures.reserve(IMAGES_MESUREES);
     auto precedent = std::chrono::steady_clock::now();
     auto dernierPas = precedent;
 
@@ -924,8 +948,9 @@ int nkmain(const NkEntryState&) {
                 derniereSecondeAffichee = -1;
                 ++revisionPanneaux;
                 panneaux = GenererPanneaux(postes, objets, flip, revisionPanneaux);
-                for (int i = 0; i < 2; ++i) {
+                for (int i = 0; i < nbYeux; ++i) {
                     scenes[i] = ConstruireSalle(rendus[i], salle, objets, panneaux, posteActif, circuitTermine, indicesPoteaux[i]);
+                    synchroRendu[i] = true;
                 }
                 MettreAJourPositionBip(postes, objets, posteActif, voixBip);
                 std::printf("Ordre du circuit mis a jour et enregistre dans %s\n", cheminCircuit.c_str());
@@ -974,7 +999,7 @@ int nkmain(const NkEntryState&) {
                         dernierBip = std::chrono::steady_clock::now();
                     }
                 }
-                MettreAJourPoteaux(scenes, panneaux, indicesPoteaux, posteActif, circuitTermine);
+                MettreAJourPoteaux(scenes, panneaux, indicesPoteaux, nbYeux, posteActif, circuitTermine);
             }
         }
 
@@ -997,15 +1022,23 @@ int nkmain(const NkEntryState&) {
         if (rEcran->BeginFrame()) {
             const auto debutRendu = std::chrono::steady_clock::now();
             NkICommandBuffer* cmd = rEcran->GetCmd();
-            for (int i = 0; i < 2; ++i) {
+            double sommeGpuImage = 0.0;
+            bool gpuImageValide = true;
+            for (int i = 0; i < nbYeux; ++i) {
                 NkRender3D* r3d = rendus[i]->GetRender3D();
-                rendus[i]->FlushGraphRebuilds();
+                if (!optim || synchroRendu[i]) {
+                    rendus[i]->FlushGraphRebuilds();
+                }
                 r3d->ResetFrame();
-                if (auto* mc = rendus[i]->GetMaterialCollection()) {
-                    mc->Upload();
+                if (!optim || synchroRendu[i]) {
+                    if (auto* mc = rendus[i]->GetMaterialCollection()) {
+                        mc->Upload();
+                    }
+                    synchroRendu[i] = false;
                 }
 
-                const NkVec3f oeil = tete.Oeil(i == 0 ? -1 : 1);
+                const int cote = (nbYeux == 1) ? 0 : (i == 0 ? -1 : 1);
+                const NkVec3f oeil = tete.Oeil(cote);
                 NkCamera3DData cd;
                 cd.position = oeil;
                 cd.target = { oeil.x + regard.x, oeil.y + regard.y, oeil.z + regard.z };
@@ -1030,10 +1063,20 @@ int nkmain(const NkEntryState&) {
                 if (auto* graph = rendus[i]->GetRenderGraph()) {
                     graph->Execute(cmd);
                 }
+                const NkRendererStats& st = rendus[i]->GetStats();
+                if (st.gpuTimeValid) {
+                    sommeGpuImage += (double)st.gpuTimeMs;
+                } else {
+                    gpuImageValide = false;
+                }
             }
             if (auto* r2d = rEcran->GetRender2D()) {
-                r2d->DrawImage(cibles[0]->GetColorResult(), { 0.f, 0.f, (float)L, (float)H });
-                r2d->DrawImage(cibles[1]->GetColorResult(), { (float)L, 0.f, (float)L, (float)H });
+                if (nbYeux == 1) {
+                    r2d->DrawImage(cibles[0]->GetColorResult(), { 320.f, 0.f, (float)L, (float)H });
+                } else {
+                    r2d->DrawImage(cibles[0]->GetColorResult(), { 0.f, 0.f, (float)L, (float)H });
+                    r2d->DrawImage(cibles[1]->GetColorResult(), { (float)L, 0.f, (float)L, (float)H });
+                }
             }
             const auto finRendu = std::chrono::steady_clock::now();
             rEcran->Present();
@@ -1044,30 +1087,46 @@ int nkmain(const NkEntryState&) {
             if (image > IMAGES_ECHAUFFEMENT && intervalles.size() < IMAGES_MESUREES) {
                 intervalles.push_back(std::chrono::duration<double, std::milli>(maintenant - precedent).count());
                 rendu.push_back(std::chrono::duration<double, std::milli>(finRendu - debutRendu).count());
+                if (gpuImageValide) {
+                    gpuMesures.push_back(sommeGpuImage);
+                }
             }
             precedent = maintenant;
 
             if (image == IMAGES_ECHAUFFEMENT) {
                 cibles[0]->Capture("capture_oeil_gauche.png");
-                cibles[1]->Capture("capture_oeil_droit.png");
+                if (nbYeux == 2) {
+                    cibles[1]->Capture("capture_oeil_droit.png");
+                }
             }
 
             if (!mesuresEcrites && intervalles.size() >= IMAGES_MESUREES) {
                 mesuresEcrites = true;
                 const Stats a = Calculer(intervalles);
                 const Stats b = Calculer(rendu);
-                EcrireTexte("mesures_image.txt", Fmt(
-                    "Application complete, deux yeux, chacun %d x %d, ecart interpupillaire %.1f mm.\n"
+                std::string texteMesures = Fmt(
+                    "Application complete, %d oeil(s) de %d x %d, backend %s, VSync %s, optimisation %s, ecart interpupillaire %.1f mm.\n"
                     "Images mesurees : %zu (apres %u images d'echauffement), %zu objets, %zu panneaux, son %s.\n"
                     "\nIntervalle entre deux images (inclut Present et l'attente de l'affichage) :\n"
                     "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n"
-                    "\nTemps de construction et d'execution des deux yeux (avant Present) :\n"
+                    "\nTemps de construction et d'execution (avant Present, cote processeur) :\n"
                     "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n",
-                    L, H, tete.ecart * 1000.f, intervalles.size(), IMAGES_ECHAUFFEMENT, objets.size(),
+                    nbYeux, L, H, nomBackend, sansVsync ? "desactive" : "actif", optim ? "active" : "desactivee",
+                    tete.ecart * 1000.f, intervalles.size(), IMAGES_ECHAUFFEMENT, objets.size(),
                     panneaux.size(), sonActif ? "actif" : "coupe",
                     a.moyenne, a.mediane, a.pire, BUDGET_MS, a.depassements,
-                    b.moyenne, b.mediane, b.pire, BUDGET_MS, b.depassements));
-                std::printf("Mesures ecrites dans mesures_image.txt\n");
+                    b.moyenne, b.mediane, b.pire, BUDGET_MS, b.depassements);
+                if (!gpuMesures.empty()) {
+                    const Stats g = Calculer(gpuMesures);
+                    texteMesures += Fmt(
+                        "\nTemps GPU (NkRendererStats, %zu images valides) :\n"
+                        "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n",
+                        gpuMesures.size(), g.moyenne, g.mediane, g.pire, BUDGET_MS, g.depassements);
+                } else {
+                    texteMesures += "\nTemps GPU (NkRendererStats) : non rapporte par ce backend.\n";
+                }
+                EcrireTexte(fichierMesures, texteMesures);
+                std::printf("Mesures ecrites dans %s\n", fichierMesures);
                 if (!garder) {
                     tourne = false;
                 }
@@ -1079,8 +1138,9 @@ int nkmain(const NkEntryState&) {
         audio::AudioEngine::Instance().Shutdown();
     }
     audio::AudioLoader::Free(bip);
-    NkRenderer::Destroy(rendus[0]);
-    NkRenderer::Destroy(rendus[1]);
+    for (int i = 0; i < nbYeux; ++i) {
+        NkRenderer::Destroy(rendus[i]);
+    }
     NkRenderer::Destroy(rEcran);
     NkDeviceFactory::Destroy(device);
     return 0;

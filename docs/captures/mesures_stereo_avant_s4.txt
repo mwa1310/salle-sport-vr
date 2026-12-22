@@ -1,0 +1,10 @@
+Application complete, 2 oeil(s) de 640 x 720, backend Vulkan, VSync desactive, optimisation desactivee, ecart interpupillaire 63.0 mm.
+Images mesurees : 600 (apres 30 images d'echauffement), 8 objets, 6 panneaux, son actif.
+
+Intervalle entre deux images (inclut Present et l'attente de l'affichage) :
+  moyenne 17.155 ms, mediane 16.605 ms, plus longue 233.995 ms, au-dessus de 11.1 ms : 581
+
+Temps de construction et d'execution (avant Present, cote processeur) :
+  moyenne 1.406 ms, mediane 1.402 ms, plus longue 6.010 ms, au-dessus de 11.1 ms : 0
+
+Temps GPU (NkRendererStats) : non rapporte par ce backend.

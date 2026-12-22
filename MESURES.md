@@ -75,3 +75,36 @@ Résultats (9 cas sur 9 validés, 0 échec) :
 - Atténuation en distance : 1 m devant -> RMS = 0,04745 ; 4 m devant -> RMS = 0,01187 (rapport 4,00, soit -12,0 dB conforme à la loi inverse).
 - Scène de la salle (tête au départ (0, 1,7, 3,2) regardant -z) : poste 1 tapis (devant-gauche) -> RMS_G = 0,00860, RMS_D = 0,00634 (-2,65 dB, côté gauche dominant) ; poste 2 velo (devant-droite) -> RMS_G = 0,00645, RMS_D = 0,00875 (+2,65 dB, côté droit dominant).
 Limite : sans HRTF activé, la spatialisation repose sur le panoramique stéréo et l'atténuation en distance ; elle distingue nettement gauche, centre, droite et éloignement, mais pas devant et derrière tant que la tête ne tourne pas.
+
+## Coût de la stéréo et optimisation avant/après, semaine 4
+Machine : Intel Core i7-6820HQ ; NVIDIA Quadro M3000M et Intel HD Graphics 530 ; backend graphique actif relevé par NkGraphicsApiName : Vulkan.
+Méthode : src/interaction/vue_salle.cpp compilé en Release avec Jenga (kit R3D 1.1.0), 600 images mesurées après 30 images d'échauffement, std::chrono, scène identique sur les 4 séries (salle provisoire 6 m x 8 m, 8 objets, 6 panneaux générés depuis src/piece/circuit.txt, son placé actif, œil de 640x720, IPD 63,0 mm). Quatre configurations mesurées à la suite via YEUX=1|2 et OPTIM=0|1 (avec SANS_VSYNC=1 demandé).
+Résultats bruts :
+- mono avant optimisation : docs/captures/mesures_mono_avant_s4.txt
+- stéréo avant optimisation : docs/captures/mesures_stereo_avant_s4.txt
+- mono après optimisation : docs/captures/mesures_mono_apres_s4.txt
+- stéréo après optimisation : docs/captures/mesures_stereo_apres_s4.txt
+Captures vérifiées par SHA-256 :
+- docs/captures/capture_oeil_gauche_s4_avant.png (605E225CC8A9AEC195DFC2411B7F38CE41CF2C1DDCEE9706AEA2FB355466E4F6)
+- docs/captures/capture_oeil_gauche_s4.png (2E11290FFCB884AD298076C2F55316B066ABE186EDED43D5E305356C7824CF75)
+- docs/captures/capture_oeil_droit_s4.png (636FBE4C58D1A4057741483798B344E4978DC85A9A931EC0E15811399AB6CA80)
+Date : 22 décembre 2026
+
+Temps de construction et d'exécution avant Present (côté processeur, budget 11,1 ms) :
+- Mono (1 œil), avant optimisation (OPTIM=0) : moyenne 0,692 ms, médiane 0,596 ms, max 3,421 ms, 0 > 11,1 ms.
+- Stéréo (2 yeux), avant optimisation (OPTIM=0) : moyenne 1,406 ms, médiane 1,402 ms, max 6,010 ms, 0 > 11,1 ms.
+- Mono (1 œil), après optimisation (OPTIM=1) : moyenne 0,341 ms, médiane 0,285 ms, max 2,044 ms, 0 > 11,1 ms.
+- Stéréo (2 yeux), après optimisation (OPTIM=1) : moyenne 0,407 ms, médiane 0,383 ms, max 3,880 ms, 0 > 11,1 ms.
+
+Intervalle entre deux images (inclut Present et attente affichage) :
+- Mono avant : moyenne 16,904 ms, médiane 16,646 ms, max 153,392 ms.
+- Stéréo avant : moyenne 17,155 ms, médiane 16,605 ms, max 233,995 ms.
+- Mono après : moyenne 16,685 ms, médiane 16,656 ms, max 91,311 ms.
+- Stéréo après : moyenne 16,766 ms, médiane 16,670 ms, max 131,206 ms.
+
+Analyse :
+- Coût de la stéréo avant optimisation : +0,714 ms en moyenne (facteur 2,03, soit +103 %) et +0,806 ms en médiane (facteur 2,35). Le rendu des deux yeux double le coût côté processeur.
+- Gain de l'optimisation (désactivation de NK_SS_SHADOW, NK_SS_POST_PROCESS, NK_SS_VFX, NK_SS_ANIMATION, hdr = false, et suppression des appels redondants FlushGraphRebuilds() et MaterialCollection::Upload() à chaque image) : en stéréo, la moyenne passe de 1,406 ms à 0,407 ms (-71,1 %, facteur 3,45) et la médiane de 1,402 ms à 0,383 ms (-72,7 %) ; en mono, la moyenne passe de 0,692 ms à 0,341 ms (-50,7 %).
+- Coût de la stéréo après optimisation : +0,066 ms en moyenne (+19,4 %) et +0,098 ms en médiane (+34,4 %), car la part fixe commune (boucle 2D, audio, événements) domine le coût résiduel par œil.
+
+Limites : malgré SetVSync(false), l'intervalle entre images reste calé autour de 16,67 ms (60 Hz) sur le swapchain Vulkan, et NkRendererStats::gpuTimeValid reste faux sur ce backend ; le gain mesuré porte donc sur le temps côté processeur avant Present et non directement sur des horodatages GPU. Les pics isolés de l'intervalle (91 à 234 ms) ne sont pas encore expliqués.
