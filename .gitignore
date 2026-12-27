@@ -8,3 +8,6 @@ go.ps1
 logs/
 
 
+Resources/
+Build/
+logs/

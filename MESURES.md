@@ -108,3 +108,22 @@ Analyse :
 - Coût de la stéréo après optimisation : +0,066 ms en moyenne (+19,4 %) et +0,098 ms en médiane (+34,4 %), car la part fixe commune (boucle 2D, audio, événements) domine le coût résiduel par œil.
 
 Limites : malgré SetVSync(false), l'intervalle entre images reste calé autour de 16,67 ms (60 Hz) sur le swapchain Vulkan, et NkRendererStats::gpuTimeValid reste faux sur ce backend ; le gain mesuré porte donc sur le temps côté processeur avant Present et non directement sur des horodatages GPU. Les pics isolés de l'intervalle (91 à 234 ms) ne sont pas encore expliqués.
+
+## Coût de la stéréo et optimisation, semaine 4, machine de Bella
+Machine : [PROCESSEUR ET CARTES GRAPHIQUES]
+Programme : src/interaction/vue_salle.cpp en Release, backend Vulkan, kit R3D [VERSION DU KIT], résolution 640x720 par œil, SANS_VSYNC=1, écart interpupillaire 63 mm. Code de mesure et optimisation écrits par mon binôme ; mesures lancées et relevées par moi.
+Méthode : 30 images d'échauffement, puis 600 images mesurées par cas, une exécution par cas. Grandeur relevée : temps de construction et d'exécution avant Present, côté processeur. Le temps GPU n'est pas rapporté par ce backend.
+Date : 27 décembre 2026
+
+| Cas | Moyenne | Médiane | Plus longue |
+|---|---|---|---|
+| 1 œil, avant optimisation | 0,478 ms | 0,477 ms | 0,911 ms |
+| 2 yeux, avant optimisation | 0,900 ms | 0,829 ms | 4,266 ms |
+| 1 œil, après optimisation | 0,191 ms | 0,191 ms | 0,556 ms |
+| 2 yeux, après optimisation | 0,436 ms | 0,407 ms | 1,534 ms |
+
+Coût de la stéréo : +88,3 % avant optimisation, +128,3 % après (moyennes).
+Effet de l'optimisation : −60,0 % en mono, −51,6 % en stéréo (moyennes).
+Intervalle entre images : environ 8,4 ms dans trois cas ; 10,5 ms en moyenne dans le cas stéréo avant optimisation, avec 59 images au-dessus de 11,1 ms.
+Limites : une seule exécution par cas ; temps CPU uniquement, pas le temps GPU ; les valeurs diffèrent de celles de mon binôme car la machine est différente.
+Fichiers bruts : docs/captures/mesures_{mono,stereo}_{avant,apres}_bella_s4.txt
