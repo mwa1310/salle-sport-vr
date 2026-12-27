@@ -57,6 +57,9 @@ int main() {
     Verifier(m.Avancer(40.0) && m.Termine() && !m.Actif() && m.Restant() == 0.0, "fin du minuteur sans valeur negative");
     Verifier(!m.Avancer(1.0) && m.Restant() == 0.0, "pas apres la fin, refuse");
 
+    Verifier(m.Demarrer(5.0) && !m.Termine() && m.Actif() && m.Restant() == 5.0, "redemarrage apres la fin remet termine a faux");
+    Verifier(!m.Demarrer(-1.0) && m.Actif() && m.Restant() == 5.0 && !m.Termine(), "refus d'une duree negative, minuteur inchange");
+
     std::remove("t_ok.txt");
     std::remove("t_court.txt");
     std::remove("t_double.txt");

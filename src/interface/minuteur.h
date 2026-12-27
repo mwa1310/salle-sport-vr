@@ -6,6 +6,7 @@ public:
         if (secondes <= 0.0) return false;
         restant_ = secondes;
         actif_ = true;
+        termine_ = false;
         return true;
     }
 
