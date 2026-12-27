@@ -18,3 +18,7 @@ Tout ce que l'équipe n'a pas fait elle-même est déclaré ici.
 - src/interaction/vue_salle.cpp : la création du texte des panneaux est reprise de mon exercice du chapitre 5 (panneau.cpp), et le bip placé de mon exercice du chapitre 5 (son-place.cpp).
 - Assistance d'un outil d'IA (Claude, Anthropic) : intégration de ces deux exercices dans le programme. Je compile, je lance et je relève les résultats moi-même.
 - Moteur et kits Nkentseu : Rihen Universe.
+
+## Semaine 4
+
+- src/interface/minuteur.h : correction du redémarrage (remise à faux de termine_), signalée par mon binôme et écrite avec l'aide de Claude.

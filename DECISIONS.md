@@ -56,3 +56,12 @@ Option 1 : réduire la résolution des yeux (par exemple 320x360), au risque de 
 Option 2 : conserver la résolution 640x720 par œil, désactiver les sous-systèmes inutilisés (NK_SS_SHADOW, NK_SS_POST_PROCESS, NK_SS_VFX, NK_SS_ANIMATION, hdr = false) et n'appeler FlushGraphRebuilds() et Upload() qu'au démarrage ou après réordonnancement du circuit.
 Choix : option 2 (activable et désactivable par la variable d'environnement OPTIM=1 ou OPTIM=0 pour reproduire les mesures).
 Raison : le temps CPU avant Present en stéréo passe de 1,406 ms à 0,407 ms (-71,1 % en moyenne, médiane 1,402 ms à 0,383 ms) tout en gardant des panneaux parfaitement nets à 640x720 (vérifié sur docs/captures/capture_oeil_gauche_s4.png). Limite : la désactivation du post-traitement supprime le tone-mapping ACES, ce qui assombrit légèrement les murs et le plafond par rapport à capture_oeil_gauche_s4_avant.png, mais sans nuire à la lisibilité des panneaux ni au repérage des appareils.
+
+## Semaine 4, décision : comment mesurer le coût de la stéréo
+Problème : mesurer ce que coûte le rendu des deux yeux par rapport à un seul, sans que la mesure soit faussée.
+Option 1 : lancer vue_salle.cpp avec un œil puis avec deux yeux, sur la même scène, la même machine et le même nombre d'images.
+Option 2 : mesurer chaque œil séparément dans le même programme et additionner les temps.
+Choix : option 1.
+Raison : elle compare le même programme avec un œil puis deux yeux, ce qui donne le coût réel de la stéréo dans l'application. L'option 2 ignorerait les coûts partagés.
+Précaution : la synchronisation verticale est coupée (SANS_VSYNC=1), sinon l'intervalle entre images reste calé à 60 Hz. La grandeur relevée est le temps CPU avant Present ; le temps GPU n'est pas mesuré.
+Protocole de mesure : 30 images d'échauffement puis 600 images mesurées, programme lancé par variables d'environnement (YEUX, OPTIM), résultats dans docs/captures/.
