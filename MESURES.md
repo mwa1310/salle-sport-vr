@@ -4,6 +4,7 @@ Chaque chiffre porte sa machine, sa méthode et sa date.
 
 ## Temps d'image, semaine 1
 Machine : Intel Core i7-6820HQ à 2,70 GHz ; cartes graphiques Intel HD Graphics 530 et NVIDIA Quadro M3000M (la mesure ne sollicite que le processeur).
+Nom de la machine : MWA-AYMAR
 Méthode : 1000 images, effacement d'un tampon 1920x1080 en 4 canaux, mesuré avec std::chrono, compilé avec clang++ -std=c++17 -O2. Effacement seul, sans scène ni rendu.
 Date : 6 décembre 2026
 Image moyenne : 0,257 ms
@@ -29,6 +30,7 @@ Limite : cette mesure ne contient ni la scène de la salle, ni le rendu des deux
 
 ## Temps d'image de l'application, semaine 2
 Machine : Intel Core i7-6820HQ ; NVIDIA Quadro M3000M et Intel HD Graphics 530 (je n'ai pas vérifié laquelle affiche).
+Nom de la machine : MWA-AYMAR
 Méthode : src/interaction/vue_salle.cpp, deux yeux de 640x720, 600 images après 30 images d'échauffement, mesuré avec std::chrono, compilé en Release avec Jenga. Résultats bruts : docs/captures/mesures_image_s2.txt.
 Scène : scène de test aux dimensions provisoires, la salle réelle n'est pas encore mesurée. 5 objets.
 Date : 13 décembre 2026
@@ -38,6 +40,7 @@ Limite : la mesure de la carte graphique manque. La plus longue image de l'inter
 
 ## Temps d'image de l'application, semaine 3
 Machine : Intel Core i7-6820HQ ; NVIDIA Quadro M3000M et Intel HD Graphics 530 (je n'ai pas vérifié laquelle affiche).
+Nom de la machine : MWA-AYMAR
 Méthode : src/interaction/vue_salle.cpp, deux yeux de 640x720, 600 images après 30 images d'échauffement, mesuré avec std::chrono, compilé en Release avec Jenga. Résultats bruts : docs/captures/mesures_image_s3.txt.
 Scène : scène de test aux dimensions provisoires (la salle réelle n'est pas encore mesurée), 5 objets, 4 panneaux de postes, son placé actif (bip de 0,15 s à 880 Hz chaque seconde).
 Date : 20 décembre 2026
@@ -47,6 +50,7 @@ Limite : la mesure du temps de la carte graphique manque toujours, et la plus lo
 
 ## Taille de lettre et distance de lecture des panneaux (complément jalon 3)
 Machine : Intel Core i7-6820HQ, Windows x86_64.
+Nom de la machine : MWA-AYMAR
 Méthode : mesure directe des pixels de la texture générée panneau_poste1.png ("Poste 1 : tapis (60 s)", police embarquée Inter 32 px, marge 4 px) et calcul géométrique à partir des paramètres de src/interaction/vue_salle.cpp (HAUTEUR_PANNEAU = 0,25 m, œil 640x720, fovY = 70 degrés).
 Date : 21 décembre 2026
 Texture mesurée : 256 x 40 pixels.
@@ -64,6 +68,7 @@ Limite : ce calcul suppose le panneau vu de face ; vu de biais, sa largeur appar
 
 ## Preuve directionnelle du bip placé 3D (complément jalon 3)
 Machine : Intel Core i7-6820HQ, Windows x86_64.
+Nom de la machine : MWA-AYMAR
 Méthode : mode VERIFIER_SON=1 de src/interaction/vue_salle.cpp (compilé en Release avec Jenga, kit R3D 1.1.0), utilisant NKAudio en backend NULL_OUTPUT et AudioEngine::RenderToBuffer (48000 Hz, stéréo, 4800 frames = 0,10 s) sur le bip exact de l'application (880 Hz, 0,15 s, volume 0,25, minDistance 0,5 m, maxDistance 15,0 m, limiteur master désactivé pour la mesure). Résultats bruts : docs/captures/verification_son_s4.txt.
 Date : 21 décembre 2026
 Résultats (9 cas sur 9 validés, 0 échec) :
@@ -78,6 +83,7 @@ Limite : sans HRTF activé, la spatialisation repose sur le panoramique stéréo
 
 ## Coût de la stéréo et optimisation avant/après, semaine 4
 Machine : Intel Core i7-6820HQ ; NVIDIA Quadro M3000M et Intel HD Graphics 530 ; backend graphique actif relevé par NkGraphicsApiName : Vulkan.
+Nom de la machine : MWA-AYMAR
 Méthode : src/interaction/vue_salle.cpp compilé en Release avec Jenga (kit R3D 1.1.0), 600 images mesurées après 30 images d'échauffement, std::chrono, scène identique sur les 4 séries (salle provisoire 6 m x 8 m, 8 objets, 6 panneaux générés depuis src/piece/circuit.txt, son placé actif, œil de 640x720, IPD 63,0 mm). Quatre configurations mesurées à la suite via YEUX=1|2 et OPTIM=0|1 (avec SANS_VSYNC=1 demandé).
 Résultats bruts :
 - mono avant optimisation : docs/captures/mesures_mono_avant_s4.txt

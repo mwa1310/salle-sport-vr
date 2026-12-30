@@ -4,15 +4,18 @@
 #
 # salle largeur longueur hauteur
 # objet nom x z largeur hauteur profondeur r g b
+# objet_etat nom x y_bas z largeur hauteur profondeur r g b mobile|fixe
 #   x et z : centre de l'objet, mesure depuis le centre du sol (x vers la droite, z vers l'entree)
+#   y_bas : altitude du bas de l'objet en cm (0 au sol, >0 si pose sur un support)
 #   r g b : couleur de 0 a 255
 # Les six postes du circuit sont lus dans src/piece/circuit.txt via src/interface/circuit.h.
 salle 600 800 300
-objet tapis      -180 -260 180  15 100    60  60  70
-objet velo        180 -260  70 110 110    50 130 180
-objet rack        220  -60 110 180  90    80  80  90
-objet banc       -180  -60 120  45  50   200  90  60
-objet poulie     -200  140  90 190  70   110  70 150
-objet sac         190  140  45 150  45   170  45  45
-objet haltere_1  -250  280  20  20  20   200 200  60
-objet haltere_2  -250  320  20  20  20   200 200  60
+objet tapis            -180 -260 180  15 100    60  60  70
+objet velo              180 -260  70 110 110    50 130 180
+objet rack              220  -60 110 180  90    80  80  90
+objet banc             -180  -60 120  45  50   200  90  60
+objet poulie           -200  140  90 190  70   110  70 150
+objet sac               190  140  45 150  45   170  45  45
+objet support_halteres -250  200  40  75  60    40  40  45
+objet haltere_1        -250  280  20  20  20   200 200  60
+objet haltere_2        -250  320  20  20  20   200 200  60

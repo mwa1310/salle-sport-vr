@@ -65,3 +65,17 @@ Choix : option 1.
 Raison : elle compare le même programme avec un œil puis deux yeux, ce qui donne le coût réel de la stéréo dans l'application. L'option 2 ignorerait les coûts partagés.
 Précaution : la synchronisation verticale est coupée (SANS_VSYNC=1), sinon l'intervalle entre images reste calé à 60 Hz. La grandeur relevée est le temps CPU avant Present ; le temps GPU n'est pas mesuré.
 Protocole de mesure : 30 images d'échauffement puis 600 images mesurées, programme lancé par variables d'environnement (YEUX, OPTIM), résultats dans docs/captures/.
+
+## Semaine 5, décision 1 : séparer l'arrangement enregistré du plan de référence
+Problème : la pièce doit pouvoir être réaménagée, enregistrée et rechargée au lancement suivant sans perdre les cotes initiales ni fausser le point de départ des passations.
+Option 1 : réécrire directement src/piece/salle.txt lors de chaque enregistrement.
+Option 2 : garder src/piece/salle.txt comme référence aux cotes, et enregistrer l'arrangement dans un fichier séparé src/piece/arrangement.txt (format objet_etat avec altitude de pose y_bas et statut mobile/fixe), rechargé automatiquement hors passation et ignoré en mode passation.
+Choix : option 2.
+Raison : le fichier de référence aux cotes reste intact et versionné, l'utilisateur conserve ses déplacements d'haltères ou d'appareils d'une session à l'autre (touches K/F5 et L/F9), et les passations de l'étude repartent toujours exactement de la même configuration initiale. Limite : les objets restent des boîtes posées sur le sol ou sur le dessus d'un appareil fixe, sans physique de basculement.
+
+## Semaine 5, décision 2 : en passation, valider les postes à l'arrivée pour chronométrer les trajets seuls
+Problème : le sujet VR-38 indique que les trajets entre postes sont courts et que les deux modes de déplacement risquent de peu se distinguer. Si la personne doit attendre les 60 secondes du minuteur à chaque poste pendant une passation, les 360 secondes d'attente identiques dans les deux modes noieraient l'écart réel entre téléportation et glissement continu.
+Option 1 : laisser le minuteur de 60 secondes s'écouler à chaque poste pendant les passations chronométrées.
+Option 2 : conserver l'affichage de la durée sur les panneaux et le minuteur en mode normal, mais en mode passation (PASSATION=P1...) valider automatiquement chaque poste dès l'arrivée dans un rayon de 1,6 m afin de ne chronométrer que les trajets entre les six postes.
+Choix : option 2 (documentée dans docs/protocol.md avant toute passation).
+Raison : le chronomètre mesure ainsi uniquement ce que l'étude compare (la vitesse et la précision du déplacement entre les six postes), ce qui rend la comparaison entre téléportation et glissement lisible malgré la petite taille de la salle. Limite : la passation ne teste pas la fatigue liée au temps d'exercice sur chaque appareil.

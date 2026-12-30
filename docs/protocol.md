@@ -52,3 +52,13 @@ Avec cinq personnes, aucun test statistique n'est présenté : il ne démontrera
 ## Ce que l'étude ne dira pas
 
 Elle ne dira pas lequel des deux modes est meilleur pour tout le monde, ni ce qui se passerait avec un casque.
+
+## Révision du 30 décembre 2026, avant toute passation
+
+Précisions opératoires ajoutées dans l'application (src/interaction/vue_salle.cpp) avant la première passation pour garantir des mesures identiques d'une personne à l'autre :
+
+- Lancement : la passation est lancée avec les variables d'environnement `PASSATION=<code_personne>` (`P1`, `P2`, ...), `ORDRE=<1|2>` et `MODE=<teleport|glissement>`. Dans ce mode, le programme recharge toujours `src/piece/salle.txt` (en ignorant `arrangement.txt`), fixe la position de départ et le lacet à 0, et verrouille le mode de déplacement ainsi que les touches d'édition (`M`, `Tab`, `G`, `P`, `K`, `L`, `O`).
+- Validation à l'arrivée : chaque poste actif est validé automatiquement dès que la distance horizontale au centre de l'appareil atteint 1,6 m ou moins, sans attendre l'écoulement du minuteur d'exercice (les panneaux continuent d'afficher la durée prévue). On chronomètre ainsi uniquement les trajets entre les six postes, conformément au point difficile du sujet.
+- Démarrage et arrêt du chronomètre : le chronomètre démarre au premier mouvement effectif (premier déplacement non nul, première rotation ou première téléportation réussie) et s'arrête à la validation du sixième poste. Le temps de chaque poste (1 à 6) et le temps total sont relevés en secondes.
+- Contacts et téléportations refusées : en glissement continu, une image est considérée bloquée lorsque la distance réellement parcourue est inférieure à 50 % de la distance demandée (`vitesse * dt`) ; chaque passage d'un état non bloqué à bloqué compte pour un contact. En téléportation, les tentatives refusées (hors salle, trop loin ou dans un obstacle) sont comptées séparément.
+- Fichier brut : à la fin du sixième poste, l'application ajoute une ligne dans `results/chrono_brut.csv` (`personne,ordre,mode,temps_total_s,t_poste1,...,t_poste6,contacts,teleports_refuses,date_heure,machine`). Les résultats sont ensuite reportés dans `results/passations.csv` avec les réponses de confort, de gêne et les remarques de la personne.

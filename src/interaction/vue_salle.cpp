@@ -24,6 +24,7 @@
 #include "deplacement.h"
 #include "../interface/circuit.h"
 #include "../interface/minuteur.h"
+#include "../piece/arrangement.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +51,8 @@ static const float ALTITUDE_PANNEAU = 1.90f;
 static const float RAYON_JOUEUR = 0.25f;
 static const float PORTEE_TELEPORTATION = 6.0f;
 static const float DISTANCE_POSTE = 1.60f;
+static const float DISTANCE_SAISIE = 2.50f;
+static const float DISTANCE_TENUE = 0.80f;
 static const float CRAN_ROTATION = 30.f * PI_RAD / 180.f;
 static const float PAS_TANGAGE = 5.f * PI_RAD / 180.f;
 
@@ -137,50 +141,62 @@ static bool TrouverChemin(const char* varEnv, const char* relatif, std::string& 
     return true;
 }
 
-static bool ChargerSalle(Salle& salle, std::vector<Objet>& objets, std::vector<Poste>& postesRepli, std::string& chemin) {
-    FILE* f = OuvrirFichier("SALLE", "src/piece/salle.txt", chemin);
-    if (!f) {
-        return false;
+static std::string DossierParent(const std::string& chemin) {
+    const size_t pos = chemin.find_last_of("/\\");
+    if (pos == std::string::npos) {
+        return "";
     }
-    char ligne[512];
-    while (std::fgets(ligne, sizeof(ligne), f)) {
-        if (ligne[0] == '#' || ligne[0] == '\n' || ligne[0] == '\r') {
+    return chemin.substr(0, pos + 1);
+}
+
+static std::vector<Objet> ConvertirObjets(const piece::EtatPiece& etat, int indiceExclu) {
+    std::vector<Objet> res;
+    for (size_t i = 0; i < etat.objets.size(); ++i) {
+        if ((int)i == indiceExclu) {
             continue;
         }
-        float a = 0.f;
-        float b = 0.f;
-        float c = 0.f;
-        float d = 0.f;
-        float e = 0.f;
-        int r = 0;
-        int v = 0;
-        int bl = 0;
-        char nom[128];
-        if (std::sscanf(ligne, "salle %f %f %f", &a, &b, &c) == 3) {
-            salle.largeur = a / 100.f;
-            salle.longueur = b / 100.f;
-            salle.hauteur = c / 100.f;
-        } else if (std::sscanf(ligne, "objet %127s %f %f %f %f %f %d %d %d", nom, &a, &b, &c, &d, &e, &r, &v, &bl) == 9) {
-            const float hauteur = d / 100.f;
-            Objet o;
-            o.nom = nom;
-            o.taille = { c / 100.f, hauteur, e / 100.f };
-            o.centre = { a / 100.f, hauteur * 0.5f, b / 100.f };
-            o.teinte = { r / 255.f, v / 255.f, bl / 255.f };
-            objets.push_back(o);
-        } else if (std::sscanf(ligne, "poste %127s %f", nom, &a) == 2) {
-            Poste p;
-            p.nom = nom;
-            p.duree = (int)std::round(a);
-            postesRepli.push_back(p);
-        }
+        const piece::ObjetPiece& src = etat.objets[i];
+        Objet o;
+        o.nom = src.nom;
+        o.taille = { src.largeur, src.hauteur, src.profondeur };
+        o.centre = { src.x, src.yBas + src.hauteur * 0.5f, src.z };
+        o.teinte = { src.r / 255.f, src.g / 255.f, src.b / 255.f };
+        res.push_back(o);
     }
-    std::fclose(f);
-    return true;
+    return res;
+}
+
+static std::vector<salle::Boite> ConstruireObstacles(const piece::EtatPiece& etat, int indiceExclu) {
+    std::vector<salle::Boite> obstacles;
+    for (size_t i = 0; i < etat.objets.size(); ++i) {
+        if ((int)i == indiceExclu) {
+            continue;
+        }
+        const piece::ObjetPiece& o = etat.objets[i];
+        if (o.mobile) {
+            continue;
+        }
+        salle::Boite b;
+        b.xmin = o.x - o.largeur * 0.5f;
+        b.xmax = o.x + o.largeur * 0.5f;
+        b.zmin = o.z - o.profondeur * 0.5f;
+        b.zmax = o.z + o.profondeur * 0.5f;
+        obstacles.push_back(b);
+    }
+    return obstacles;
 }
 
 static const Objet* ChercherObjet(const std::vector<Objet>& objets, const std::string& nom) {
     for (const Objet& o : objets) {
+        if (o.nom == nom) {
+            return &o;
+        }
+    }
+    return nullptr;
+}
+
+static const piece::ObjetPiece* ChercherObjetPiece(const piece::EtatPiece& etat, const std::string& nom) {
+    for (const piece::ObjetPiece& o : etat.objets) {
         if (o.nom == nom) {
             return &o;
         }
@@ -311,6 +327,19 @@ static std::vector<Panneau> GenererPanneaux(const std::vector<Poste>& postes, co
     return panneaux;
 }
 
+static void MettreAJourCentresPanneaux(std::vector<Panneau>& panneaux, const std::vector<Poste>& postes,
+                                       const piece::EtatPiece& etat) {
+    for (Panneau& p : panneaux) {
+        if (p.indicePoste >= postes.size()) {
+            continue;
+        }
+        const piece::ObjetPiece* cible = ChercherObjetPiece(etat, postes[p.indicePoste].nom);
+        if (cible) {
+            p.centre = { cible->x, ALTITUDE_PANNEAU, cible->z };
+        }
+    }
+}
+
 static NkDrawCall3D Pave(NkMeshHandle mesh, NkVec3f c, NkVec3f t, NkVec3f teinte, bool ombre = true) {
     NkDrawCall3D dc;
     dc.mesh = mesh;
@@ -391,18 +420,18 @@ static void MettreAJourPoteaux(std::vector<NkDrawCall3D> scenes[2], const std::v
     }
 }
 
-static void MettreAJourPositionBip(const std::vector<Poste>& postes, const std::vector<Objet>& objets,
+static void MettreAJourPositionBip(const std::vector<Poste>& postes, const piece::EtatPiece& etat,
                                    size_t posteActif, audio::VoiceParams& voixBip) {
     if (posteActif >= postes.size()) {
         return;
     }
-    const Objet* cible = ChercherObjet(objets, postes[posteActif].nom);
+    const piece::ObjetPiece* cible = ChercherObjetPiece(etat, postes[posteActif].nom);
     if (!cible) {
         return;
     }
-    voixBip.source3d.position[0] = cible->centre.x;
-    voixBip.source3d.position[1] = cible->centre.y;
-    voixBip.source3d.position[2] = cible->centre.z;
+    voixBip.source3d.position[0] = cible->x;
+    voixBip.source3d.position[1] = cible->yBas + cible->hauteur * 0.5f;
+    voixBip.source3d.position[2] = cible->z;
 }
 
 struct Tete {
@@ -613,32 +642,113 @@ static float DistanceHorizontale(const NkVec3f& a, const NkVec3f& b) {
     return std::sqrt(dx * dx + dz * dz);
 }
 
-static std::string TitreFenetre(bool modeTeleportation, const std::vector<Poste>& postes,
-                                size_t posteActif, bool circuitTermine, const Minuteur& minuteur, float ecart) {
+static std::string DateHeureLocale() {
+    const std::time_t maintenant = std::time(nullptr);
+    const std::tm* locale = std::localtime(&maintenant);
+    char tampon[64] = "inconnue";
+    if (locale) {
+        std::strftime(tampon, sizeof(tampon), "%Y-%m-%d %H:%M:%S", locale);
+    }
+    return tampon;
+}
+
+static void EnregistrerChronoPassation(const std::string& cheminChrono, const std::string& personne, int ordre,
+                                       bool modeTeleportation, double tempsTotal, const double tempsPostes[6],
+                                       int contacts, int teleportsRefuses) {
+    bool existe = false;
+    if (FILE* fCheck = std::fopen(cheminChrono.c_str(), "rb")) {
+        existe = true;
+        std::fclose(fCheck);
+    }
+    FILE* f = std::fopen(cheminChrono.c_str(), "ab");
+    if (!f) {
+        std::printf("Echec d'ecriture de %s\n", cheminChrono.c_str());
+        return;
+    }
+    if (!existe) {
+        std::fputs("personne,ordre,mode,temps_total_s,t_poste1,t_poste2,t_poste3,t_poste4,t_poste5,t_poste6,contacts,teleports_refuses,date_heure,machine\n", f);
+    }
+    const char* machine = std::getenv("COMPUTERNAME") ? std::getenv("COMPUTERNAME") : "inconnue";
+    const std::string horodatage = DateHeureLocale();
+    const char* nomMode = modeTeleportation ? "teleportation" : "glissement";
+    const std::string ligne = Fmt("%s,%d,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%s,%s\n",
+                                  personne.c_str(), ordre, nomMode, tempsTotal,
+                                  tempsPostes[0], tempsPostes[1], tempsPostes[2],
+                                  tempsPostes[3], tempsPostes[4], tempsPostes[5],
+                                  contacts, teleportsRefuses, horodatage.c_str(), machine);
+    std::fputs(ligne.c_str(), f);
+    std::fclose(f);
+    std::printf("Chrono brut ajoute a %s :\n%s", cheminChrono.c_str(), ligne.c_str());
+}
+
+static std::string TitreFenetre(bool modeTeleportation, bool modePassation, const std::string& codePassation,
+                                bool chronoActif, bool modeReamenagement, const piece::EtatPiece& etat,
+                                int objetTenu, const std::vector<Poste>& postes, size_t posteActif,
+                                bool circuitTermine, const Minuteur& minuteur, float ecart) {
     const char* mode = modeTeleportation ? "Teleportation" : "Glissement";
+    std::string titre = Fmt("Salle de sport | Mode: %s", mode);
+    if (modePassation) {
+        titre += Fmt(" | Passation %s (%s)", codePassation.c_str(), chronoActif ? "en cours" : "pret");
+    }
+    if (modeReamenagement) {
+        titre += " | Reamenagement";
+    }
+    if (objetTenu >= 0 && (size_t)objetTenu < etat.objets.size()) {
+        titre += Fmt(" | Tient: %s", etat.objets[(size_t)objetTenu].nom.c_str());
+    }
     if (circuitTermine || posteActif >= postes.size()) {
-        return Fmt("Salle de sport | Mode: %s | Circuit termine | IPD %.1f mm", mode, ecart * 1000.f);
-    }
-    if (minuteur.Actif()) {
+        titre += " | Circuit termine";
+    } else if (!modePassation && minuteur.Actif()) {
         const int sec = (int)std::ceil(minuteur.Restant());
-        return Fmt("Salle de sport | Mode: %s | Poste %zu/%zu: %s (%d s) | IPD %.1f mm",
-                   mode, posteActif + 1, postes.size(), postes[posteActif].nom.c_str(), sec, ecart * 1000.f);
+        titre += Fmt(" | Poste %zu/%zu: %s (%d s)",
+                     posteActif + 1, postes.size(), postes[posteActif].nom.c_str(), sec);
+    } else {
+        titre += Fmt(" | Poste %zu/%zu: %s",
+                     posteActif + 1, postes.size(), postes[posteActif].nom.c_str());
     }
-    return Fmt("Salle de sport | Mode: %s | Poste %zu/%zu: %s | IPD %.1f mm",
-               mode, posteActif + 1, postes.size(), postes[posteActif].nom.c_str(), ecart * 1000.f);
+    titre += Fmt(" | IPD %.1f mm", ecart * 1000.f);
+    return titre;
 }
 
 int nkmain(const NkEntryState&) {
-    Salle salle;
-    std::vector<Objet> objets;
+    const char* passationEnv = std::getenv("PASSATION");
+    const bool modePassation = passationEnv != nullptr && passationEnv[0] != '\0';
+    const std::string codePassation = modePassation ? std::string(passationEnv) : std::string();
+    const int ordrePassation = (int)LireReel("ORDRE", 1.f);
+
+    piece::EtatPiece etat;
     std::vector<Poste> postesRepli;
     std::string cheminSalle;
-    const bool salleLue = ChargerSalle(salle, objets, postesRepli, cheminSalle);
+    bool salleLue = false;
+    if (TrouverChemin("SALLE", "src/piece/salle.txt", cheminSalle)) {
+        salleLue = piece::ChargerPiece(cheminSalle, etat, &postesRepli);
+    }
     if (salleLue) {
-        std::printf("Salle lue dans %s (%zu objets)\n", cheminSalle.c_str(), objets.size());
+        std::printf("Salle lue dans %s (%zu objets)\n", cheminSalle.c_str(), etat.objets.size());
     } else {
         std::printf("Fichier de salle introuvable, valeurs par defaut\n");
     }
+
+    std::string cheminArrangement;
+    const char* arrangementEnv = std::getenv("ARRANGEMENT");
+    if (arrangementEnv != nullptr && arrangementEnv[0] != '\0') {
+        cheminArrangement = arrangementEnv;
+    } else if (!cheminSalle.empty()) {
+        cheminArrangement = DossierParent(cheminSalle) + "arrangement.txt";
+    } else {
+        cheminArrangement = "src/piece/arrangement.txt";
+    }
+
+    if (!modePassation) {
+        piece::EtatPiece etatArrangement;
+        if (piece::ChargerPiece(cheminArrangement, etatArrangement)) {
+            etat = etatArrangement;
+            std::printf("Arrangement recharge depuis %s (%zu objets)\n", cheminArrangement.c_str(), etat.objets.size());
+        }
+    }
+
+    Salle salle = { etat.salle.largeur, etat.salle.longueur, etat.salle.hauteur };
+    std::vector<Objet> objetsTous = ConvertirObjets(etat, -1);
 
     Circuit circuit;
     std::string cheminCircuit;
@@ -657,29 +767,33 @@ int nkmain(const NkEntryState&) {
     }
 
     if (std::getenv("VERIFIER_SON") != nullptr) {
-        return ExecuterVerificationSon(salle, objets, postes);
+        return ExecuterVerificationSon(salle, objetsTous, postes);
     }
 
-    salle::Limites limites{ salle.largeur * 0.5f, salle.longueur * 0.5f, 0.30f };
-    std::vector<salle::Boite> obstacles;
-    for (const Objet& o : objets) {
-        salle::Boite b;
-        b.xmin = o.centre.x - o.taille.x * 0.5f;
-        b.xmax = o.centre.x + o.taille.x * 0.5f;
-        b.zmin = o.centre.z - o.taille.z * 0.5f;
-        b.zmax = o.centre.z + o.taille.z * 0.5f;
-        obstacles.push_back(b);
+    std::string cheminPassations;
+    std::string cheminChrono = "results/chrono_brut.csv";
+    if (TrouverChemin("PASSATIONS_CSV", "results/passations.csv", cheminPassations)) {
+        cheminChrono = DossierParent(cheminPassations) + "chrono_brut.csv";
     }
+
+    int objetTenu = -1;
+    bool modeReamenagement = false;
+    std::vector<Objet> objets = ConvertirObjets(etat, objetTenu);
+    salle::Limites limites{ salle.largeur * 0.5f, salle.longueur * 0.5f, 0.30f };
+    std::vector<salle::Boite> obstacles = ConstruireObstacles(etat, objetTenu);
 
     Tete tete;
     tete.ecart = LireReel("IPD_MM", 63.f) / 1000.f;
-    tete.lacet = LireReel("LACET_DEG", 0.f) * PI_RAD / 180.f;
+    tete.lacet = modePassation ? 0.f : (LireReel("LACET_DEG", 0.f) * PI_RAD / 180.f);
     tete.tangage = LireReel("TANGAGE_DEG", -5.f) * PI_RAD / 180.f;
     tete.position = { 0.f, 1.70f, salle.longueur * 0.5f - 0.8f };
     const float vitesseGlissement = LireReel("VITESSE_MS", 1.0f);
     const char* modeEnv = std::getenv("MODE");
     bool modeTeleportation = modeEnv != nullptr && std::strcmp(modeEnv, "teleport") == 0;
-    const bool garder = std::getenv("GARDER") != nullptr;
+    if (modePassation && modeTeleportation && tete.tangage > -15.f * PI_RAD / 180.f) {
+        tete.tangage = -25.f * PI_RAD / 180.f;
+    }
+    const bool garder = modePassation || (std::getenv("GARDER") != nullptr);
     const char* flip = std::getenv("FLIP") ? std::getenv("FLIP") : "h";
     const int nbYeux = (LireReel("YEUX", 2.f) < 1.5f) ? 1 : 2;
     const bool optim = (LireReel("OPTIM", 1.f) >= 0.5f);
@@ -687,7 +801,7 @@ int nkmain(const NkEntryState&) {
     const char* fichierMesures = std::getenv("FICHIER_MESURES") ? std::getenv("FICHIER_MESURES") : "mesures_image.txt";
 
     unsigned revisionPanneaux = 0;
-    std::vector<Panneau> panneaux = GenererPanneaux(postes, objets, flip, revisionPanneaux);
+    std::vector<Panneau> panneaux = GenererPanneaux(postes, objetsTous, flip, revisionPanneaux);
 
     NkWindowConfig cfgFenetre;
     cfgFenetre.title = "Salle de sport";
@@ -782,16 +896,44 @@ int nkmain(const NkEntryState&) {
     voixBip.source3d.positional = true;
     voixBip.source3d.minDistance = 0.5f;
     voixBip.source3d.maxDistance = 15.0f;
-    MettreAJourPositionBip(postes, objets, posteActif, voixBip);
+    MettreAJourPositionBip(postes, etat, posteActif, voixBip);
     auto dernierBip = std::chrono::steady_clock::now() - std::chrono::seconds(2);
 
-    std::printf("Commandes : Z/Q/S/D ou fleches (glissement), Tab ou M (mode %s), Espace/T (teleportation), Gauche/Droite (rotation 30 deg), R/F (tangage), Entree (valider poste), O (reordonner circuit), -/= (IPD), Echap (quitter)\n",
+    auto ReconstruireScene = [&]() {
+        salle = { etat.salle.largeur, etat.salle.longueur, etat.salle.hauteur };
+        limites = { salle.largeur * 0.5f, salle.longueur * 0.5f, 0.30f };
+        objets = ConvertirObjets(etat, objetTenu);
+        obstacles = ConstruireObstacles(etat, objetTenu);
+        MettreAJourCentresPanneaux(panneaux, postes, etat);
+        for (int i = 0; i < nbYeux; ++i) {
+            scenes[i] = ConstruireSalle(rendus[i], salle, objets, panneaux, posteActif, circuitTermine, indicesPoteaux[i]);
+            synchroRendu[i] = true;
+        }
+        MettreAJourPositionBip(postes, etat, posteActif, voixBip);
+    };
+
+    std::printf("Commandes : Z/Q/S/D ou fleches (glissement), Tab ou M (mode %s), Espace/T (teleportation), Gauche/Droite (rotation 30 deg), R/F (tangage), G (saisir/poser), P (reamenagement), K/F5 (enregistrer), L/F9 (recharger), Entree (valider poste), O (reordonner circuit), -/= (IPD), Echap (quitter)\n",
                 modeTeleportation ? "teleportation" : "glissement");
+    if (modePassation) {
+        std::printf("Mode PASSATION actif : personne=%s, ordre=%d, mode=%s (chrono demarre au premier mouvement)\n",
+                    codePassation.c_str(), ordrePassation, modeTeleportation ? "teleportation" : "glissement");
+    }
     if (!circuitTermine) {
         std::printf("Poste actif 1/%zu : %s (%d s)\n", postes.size(), postes[0].nom.c_str(), postes[0].duree);
     }
 
-    std::string dernierTitre = TitreFenetre(modeTeleportation, postes, posteActif, circuitTermine, minuteur, tete.ecart);
+    bool chronoDemarre = false;
+    bool chronoEnregistre = false;
+    auto debutPassation = std::chrono::steady_clock::now();
+    auto debutPoste = debutPassation;
+    double tempsPostes[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    int contactsPassation = 0;
+    int teleportsRefusesPassation = 0;
+    bool etaitBloque = false;
+
+    std::string dernierTitre = TitreFenetre(modeTeleportation, modePassation, codePassation, chronoDemarre,
+                                            modeReamenagement, etat, objetTenu, postes, posteActif,
+                                            circuitTermine, minuteur, tete.ecart);
     fenetre.SetTitle(NkString(dernierTitre.c_str()));
 
     std::vector<double> intervalles;
@@ -812,6 +954,10 @@ int nkmain(const NkEntryState&) {
         bool demandeTeleportation = false;
         bool demandeValidationPoste = false;
         bool demandeReordonnement = false;
+        bool demandeSaisie = false;
+        bool demandeEnregistrer = false;
+        bool demandeRecharger = false;
+        bool rotationEffectuee = false;
 
         NkEvent* ev = nullptr;
         while (NkEvents().PollEvent(ev)) {
@@ -831,13 +977,15 @@ int nkmain(const NkEntryState&) {
                     clavier.droite = true;
                 } else if (k == NkKey::NK_LEFT || k == NkKey::NK_Q) {
                     tete.lacet += CRAN_ROTATION;
+                    rotationEffectuee = true;
                 } else if (k == NkKey::NK_RIGHT || k == NkKey::NK_E) {
                     tete.lacet -= CRAN_ROTATION;
+                    rotationEffectuee = true;
                 } else if (k == NkKey::NK_R) {
                     tete.tangage = salle::Borner(tete.tangage + PAS_TANGAGE, -75.f * PI_RAD / 180.f, 60.f * PI_RAD / 180.f);
                 } else if (k == NkKey::NK_F) {
                     tete.tangage = salle::Borner(tete.tangage - PAS_TANGAGE, -75.f * PI_RAD / 180.f, 60.f * PI_RAD / 180.f);
-                } else if (k == NkKey::NK_M || k == NkKey::NK_SEMICOLON || k == NkKey::NK_TAB) {
+                } else if (!modePassation && (k == NkKey::NK_M || k == NkKey::NK_SEMICOLON || k == NkKey::NK_TAB)) {
                     modeTeleportation = !modeTeleportation;
                     if (modeTeleportation && tete.tangage > -15.f * PI_RAD / 180.f) {
                         tete.tangage = -25.f * PI_RAD / 180.f;
@@ -845,10 +993,19 @@ int nkmain(const NkEntryState&) {
                     std::printf("Mode de deplacement : %s\n", modeTeleportation ? "teleportation" : "glissement continu");
                 } else if (k == NkKey::NK_SPACE || k == NkKey::NK_T) {
                     demandeTeleportation = true;
-                } else if (k == NkKey::NK_ENTER || k == NkKey::NK_NUMPAD_ENTER) {
+                } else if (!modePassation && (k == NkKey::NK_ENTER || k == NkKey::NK_NUMPAD_ENTER)) {
                     demandeValidationPoste = true;
-                } else if (k == NkKey::NK_O) {
+                } else if (!modePassation && k == NkKey::NK_O) {
                     demandeReordonnement = true;
+                } else if (!modePassation && k == NkKey::NK_G) {
+                    demandeSaisie = true;
+                } else if (!modePassation && k == NkKey::NK_P) {
+                    modeReamenagement = !modeReamenagement;
+                    std::printf("Mode reamenagement : %s\n", modeReamenagement ? "actif (appareils fixes saisissables)" : "inactif (halteres seuls)");
+                } else if (!modePassation && (k == NkKey::NK_K || k == NkKey::NK_F5)) {
+                    demandeEnregistrer = true;
+                } else if (!modePassation && (k == NkKey::NK_L || k == NkKey::NK_F9)) {
+                    demandeRecharger = true;
                 } else if (k == NkKey::NK_MINUS) {
                     tete.ecart = salle::Borner(tete.ecart - 0.001f, 0.050f, 0.075f);
                     std::printf("Ecart interpupillaire : %.1f mm\n", tete.ecart * 1000.f);
@@ -887,6 +1044,7 @@ int nkmain(const NkEntryState&) {
         bool afficherCurseurTeleport = false;
         NkVec3f posCurseurTeleport = { 0.f, 0.015f, 0.f };
         NkVec3f teinteCurseurTeleport = { 0.9f, 0.15f, 0.15f };
+        bool mouvementEffectue = rotationEffectuee;
 
         if (!modeTeleportation) {
             salle::Axes axes;
@@ -902,10 +1060,29 @@ int nkmain(const NkEntryState&) {
             if (clavier.gauche) {
                 axes.cote -= 1.f;
             }
+            const float normeAxes = std::sqrt(axes.avant * axes.avant + axes.cote * axes.cote);
             const salle::Point avant = { tete.position.x, tete.position.y, tete.position.z };
             const salle::Point apres = salle::Glisser(avant, tete.lacet, axes, vitesseGlissement, (float)dt,
                                                       limites, obstacles, RAYON_JOUEUR);
             tete.position = { apres.x, apres.y, apres.z };
+            const float distParcourue = std::sqrt((apres.x - avant.x) * (apres.x - avant.x) +
+                                                  (apres.z - avant.z) * (apres.z - avant.z));
+            if (distParcourue > 1e-4f) {
+                mouvementEffectue = true;
+            }
+            if (modePassation && !circuitTermine) {
+                if (normeAxes > 1e-6f && dt > 0.0) {
+                    const float facteur = normeAxes > 1.f ? 1.f : normeAxes;
+                    const float distDemandee = vitesseGlissement * (float)dt * facteur;
+                    const bool bloque = (distDemandee > 1e-4f) && (distParcourue < 0.5f * distDemandee);
+                    if (bloque && !etaitBloque) {
+                        ++contactsPassation;
+                    }
+                    etaitBloque = bloque;
+                } else {
+                    etaitBloque = false;
+                }
+            }
         } else {
             const salle::Point pos = { tete.position.x, tete.position.y, tete.position.z };
             const salle::Point dir = { regard.x, regard.y, regard.z };
@@ -932,10 +1109,69 @@ int nkmain(const NkEntryState&) {
             if (demandeTeleportation) {
                 if (res.ok) {
                     tete.position = { res.destination.x, res.destination.y, res.destination.z };
+                    mouvementEffectue = true;
                     std::printf("Teleportation vers (%.2f, %.2f)\n", tete.position.x, tete.position.z);
                 } else {
+                    if (modePassation && !circuitTermine) {
+                        ++teleportsRefusesPassation;
+                    }
                     std::printf("Teleportation refusee (visez le sol libre avec F/R dans la salle)\n");
                 }
+            }
+        }
+
+        if (modePassation && !chronoDemarre && !circuitTermine && mouvementEffectue) {
+            chronoDemarre = true;
+            debutPassation = std::chrono::steady_clock::now();
+            debutPoste = debutPassation;
+            std::printf("Chrono passation demarre\n");
+        }
+
+        if (demandeSaisie) {
+            if (objetTenu < 0) {
+                const int trouve = piece::ChercherObjetSaisissable(
+                    etat, tete.position.x, tete.position.y, tete.position.z,
+                    regard.x, regard.y, regard.z, DISTANCE_SAISIE, modeReamenagement);
+                if (trouve >= 0) {
+                    objetTenu = trouve;
+                    ReconstruireScene();
+                    std::printf("Objet saisi : %s\n", etat.objets[(size_t)objetTenu].nom.c_str());
+                } else {
+                    std::printf("Aucun objet saisissable devant vous\n");
+                }
+            } else {
+                const float cibleX = tete.position.x - std::sin(tete.lacet) * DISTANCE_TENUE;
+                const float cibleZ = tete.position.z - std::cos(tete.lacet) * DISTANCE_TENUE;
+                const size_t idx = (size_t)objetTenu;
+                if (piece::PoserObjet(etat, idx, cibleX, cibleZ)) {
+                    const piece::ObjetPiece& pose = etat.objets[idx];
+                    std::printf("Objet pose : %s en (%.2f, %.2f, y=%.2f)\n",
+                                pose.nom.c_str(), pose.x, pose.z, pose.yBas);
+                    objetTenu = -1;
+                    ReconstruireScene();
+                }
+            }
+        }
+
+        if (demandeEnregistrer) {
+            if (objetTenu >= 0) {
+                std::printf("Posez l'objet avant d'enregistrer l'arrangement\n");
+            } else if (piece::EnregistrerPiece(cheminArrangement, etat)) {
+                std::printf("Arrangement enregistre dans %s\n", cheminArrangement.c_str());
+            } else {
+                std::printf("Echec de l'enregistrement dans %s\n", cheminArrangement.c_str());
+            }
+        }
+
+        if (demandeRecharger) {
+            piece::EtatPiece etatRelu;
+            if (piece::ChargerPiece(cheminArrangement, etatRelu)) {
+                etat = etatRelu;
+                objetTenu = -1;
+                ReconstruireScene();
+                std::printf("Arrangement recharge depuis %s\n", cheminArrangement.c_str());
+            } else {
+                std::printf("Echec du rechargement depuis %s\n", cheminArrangement.c_str());
             }
         }
 
@@ -947,12 +1183,9 @@ int nkmain(const NkEntryState&) {
                 minuteur = Minuteur{};
                 derniereSecondeAffichee = -1;
                 ++revisionPanneaux;
-                panneaux = GenererPanneaux(postes, objets, flip, revisionPanneaux);
-                for (int i = 0; i < nbYeux; ++i) {
-                    scenes[i] = ConstruireSalle(rendus[i], salle, objets, panneaux, posteActif, circuitTermine, indicesPoteaux[i]);
-                    synchroRendu[i] = true;
-                }
-                MettreAJourPositionBip(postes, objets, posteActif, voixBip);
+                objetsTous = ConvertirObjets(etat, -1);
+                panneaux = GenererPanneaux(postes, objetsTous, flip, revisionPanneaux);
+                ReconstruireScene();
                 std::printf("Ordre du circuit mis a jour et enregistre dans %s\n", cheminCircuit.c_str());
                 if (!circuitTermine) {
                     std::printf("Poste actif %zu/%zu : %s (%d s)\n", posteActif + 1, postes.size(),
@@ -962,36 +1195,66 @@ int nkmain(const NkEntryState&) {
         }
 
         if (!circuitTermine && posteActif < postes.size()) {
-            const Objet* cible = ChercherObjet(objets, postes[posteActif].nom);
-            if (cible && !minuteur.Actif()) {
-                const float d = DistanceHorizontale(tete.position, cible->centre);
-                if (d <= DISTANCE_POSTE) {
-                    minuteur = Minuteur{};
-                    if (minuteur.Demarrer((double)postes[posteActif].duree)) {
-                        derniereSecondeAffichee = postes[posteActif].duree;
-                        std::printf("Arrivee au poste %zu (%s) : minuteur demarre (%d s)\n",
-                                    posteActif + 1, postes[posteActif].nom.c_str(), postes[posteActif].duree);
+            const piece::ObjetPiece* cible = ChercherObjetPiece(etat, postes[posteActif].nom);
+            bool valide = false;
+            if (modePassation) {
+                if (cible && chronoDemarre) {
+                    const NkVec3f centreCible = { cible->x, cible->yBas + cible->hauteur * 0.5f, cible->z };
+                    const float d = DistanceHorizontale(tete.position, centreCible);
+                    if (d <= DISTANCE_POSTE) {
+                        valide = true;
                     }
                 }
-            }
-            if (minuteur.Actif()) {
-                minuteur.Avancer(dt);
-                const int sec = (int)std::ceil(minuteur.Restant());
-                if (sec != derniereSecondeAffichee) {
-                    derniereSecondeAffichee = sec;
-                    std::printf("Poste %zu (%s) : %d s restantes\n", posteActif + 1, postes[posteActif].nom.c_str(), sec);
+            } else {
+                if (cible && !minuteur.Actif()) {
+                    const NkVec3f centreCible = { cible->x, cible->yBas + cible->hauteur * 0.5f, cible->z };
+                    const float d = DistanceHorizontale(tete.position, centreCible);
+                    if (d <= DISTANCE_POSTE) {
+                        if (minuteur.Demarrer((double)postes[posteActif].duree)) {
+                            derniereSecondeAffichee = postes[posteActif].duree;
+                            std::printf("Arrivee au poste %zu (%s) : minuteur demarre (%d s)\n",
+                                        posteActif + 1, postes[posteActif].nom.c_str(), postes[posteActif].duree);
+                        }
+                    }
+                }
+                if (minuteur.Actif()) {
+                    minuteur.Avancer(dt);
+                    const int sec = (int)std::ceil(minuteur.Restant());
+                    if (sec != derniereSecondeAffichee) {
+                        derniereSecondeAffichee = sec;
+                        std::printf("Poste %zu (%s) : %d s restantes\n", posteActif + 1, postes[posteActif].nom.c_str(), sec);
+                    }
+                }
+                if (minuteur.Termine() || demandeValidationPoste) {
+                    valide = true;
                 }
             }
-            if (minuteur.Termine() || demandeValidationPoste) {
-                std::printf("Poste %zu (%s) termine\n", posteActif + 1, postes[posteActif].nom.c_str());
+
+            if (valide) {
+                if (modePassation && posteActif < 6) {
+                    const auto maintenantPoste = std::chrono::steady_clock::now();
+                    tempsPostes[posteActif] = std::chrono::duration<double>(maintenantPoste - debutPoste).count();
+                    debutPoste = maintenantPoste;
+                    std::printf("Poste %zu (%s) valide en %.2f s\n",
+                                posteActif + 1, postes[posteActif].nom.c_str(), tempsPostes[posteActif]);
+                } else {
+                    std::printf("Poste %zu (%s) termine\n", posteActif + 1, postes[posteActif].nom.c_str());
+                }
                 ++posteActif;
                 minuteur = Minuteur{};
                 derniereSecondeAffichee = -1;
                 if (posteActif >= postes.size()) {
                     circuitTermine = true;
                     std::printf("Circuit de %zu postes termine\n", postes.size());
+                    if (modePassation && !chronoEnregistre) {
+                        chronoEnregistre = true;
+                        const double tempsTotal = std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - debutPassation).count();
+                        EnregistrerChronoPassation(cheminChrono, codePassation, ordrePassation, modeTeleportation,
+                                                   tempsTotal, tempsPostes, contactsPassation, teleportsRefusesPassation);
+                    }
                 } else {
-                    MettreAJourPositionBip(postes, objets, posteActif, voixBip);
+                    MettreAJourPositionBip(postes, etat, posteActif, voixBip);
                     std::printf("Poste suivant %zu/%zu : %s (%d s)\n",
                                 posteActif + 1, postes.size(), postes[posteActif].nom.c_str(), postes[posteActif].duree);
                     if (sonActif) {
@@ -1013,7 +1276,9 @@ int nkmain(const NkEntryState&) {
             }
         }
 
-        const std::string titreCourant = TitreFenetre(modeTeleportation, postes, posteActif, circuitTermine, minuteur, tete.ecart);
+        const std::string titreCourant = TitreFenetre(modeTeleportation, modePassation, codePassation, chronoDemarre,
+                                                      modeReamenagement, etat, objetTenu, postes, posteActif,
+                                                      circuitTermine, minuteur, tete.ecart);
         if (titreCourant != dernierTitre) {
             dernierTitre = titreCourant;
             fenetre.SetTitle(NkString(titreCourant.c_str()));
@@ -1055,6 +1320,15 @@ int nkmain(const NkEntryState&) {
                 r3d->BeginScene(sctx);
                 for (const NkDrawCall3D& o : scenes[i]) {
                     r3d->Submit(o);
+                }
+                if (objetTenu >= 0 && (size_t)objetTenu < etat.objets.size()) {
+                    const piece::ObjetPiece& tenu = etat.objets[(size_t)objetTenu];
+                    const float hx = tete.position.x - std::sin(tete.lacet) * DISTANCE_TENUE;
+                    const float hz = tete.position.z - std::cos(tete.lacet) * DISTANCE_TENUE;
+                    const float hy = tenu.mobile ? 1.0f : (tenu.hauteur * 0.5f);
+                    const NkMeshHandle cube = rendus[i]->GetMeshSystem()->GetCube();
+                    r3d->Submit(Pave(cube, { hx, hy, hz }, { tenu.largeur, tenu.hauteur, tenu.profondeur },
+                                     { tenu.r / 255.f, tenu.g / 255.f, tenu.b / 255.f }, false));
                 }
                 if (afficherCurseurTeleport) {
                     const NkMeshHandle cube = rendus[i]->GetMeshSystem()->GetCube();
@@ -1112,7 +1386,7 @@ int nkmain(const NkEntryState&) {
                     "\nTemps de construction et d'execution (avant Present, cote processeur) :\n"
                     "  moyenne %.3f ms, mediane %.3f ms, plus longue %.3f ms, au-dessus de %.1f ms : %d\n",
                     nbYeux, L, H, nomBackend, sansVsync ? "desactive" : "actif", optim ? "active" : "desactivee",
-                    tete.ecart * 1000.f, intervalles.size(), IMAGES_ECHAUFFEMENT, objets.size(),
+                    tete.ecart * 1000.f, intervalles.size(), IMAGES_ECHAUFFEMENT, etat.objets.size(),
                     panneaux.size(), sonActif ? "actif" : "coupe",
                     a.moyenne, a.mediane, a.pire, BUDGET_MS, a.depassements,
                     b.moyenne, b.mediane, b.pire, BUDGET_MS, b.depassements);
